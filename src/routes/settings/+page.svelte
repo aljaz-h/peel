@@ -20,6 +20,11 @@
     Switch,
     showToast
   } from '#lib/components/ui';
+  import {
+    clearFinancialPageCaches,
+    countOfflineTransactions,
+    flushOfflineQueue
+  } from '#lib/offline/queue';
   import type { AccountType, AccountWithBalance } from '#lib/server/queries/accounts';
   import type { CategoryRecord } from '#lib/server/queries/categories';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
@@ -67,11 +72,46 @@
   let restoreModalOpen = $state(false);
   let restoreError = $state<string | null>(null);
   let restoring = $state(false);
+  let restoreIsEncrypted = $state(false);
+  let restorePassphrase = $state('');
   let backupFileInput = $state<HTMLInputElement | null>(null);
 
   // Delete all data modal state
   let deleteModalOpen = $state(false);
   let deleteConfirm = $state('');
+
+  // Safe logout state (warns if unsynced offline entries exist; clears financial page caches)
+  let logoutConfirmCount = $state(0);
+  let loggingOut = $state(false);
+
+  async function executeLogout() {
+    loggingOut = true;
+    try {
+      await clearFinancialPageCaches();
+      await fetch('/settings?/logout', {
+        method: 'POST',
+        body: new FormData()
+      }).catch(() => {});
+      logoutConfirmCount = 0;
+      window.location.replace('/login');
+    } finally {
+      loggingOut = false;
+    }
+  }
+
+  async function requestLogout() {
+    if (loggingOut) return;
+    let pending = await countOfflineTransactions();
+    if (pending > 0 && navigator.onLine) {
+      const res = await flushOfflineQueue();
+      pending = res.remaining;
+    }
+    if (pending > 0) {
+      logoutConfirmCount = pending;
+      return;
+    }
+    await executeLogout();
+  }
 
   // Notifications & SMTP state
   let notifyBillReminders = $derived(data.notifications.notifyBillReminders);
@@ -231,24 +271,50 @@
     }
   }
 
+  function handleBackupFileChange() {
+    const file = backupFileInput?.files?.[0];
+    restoreIsEncrypted = Boolean(file?.name.toLowerCase().endsWith('.peelenc'));
+    restoreError = null;
+  }
+
   async function handleRestoreSubmit(event: SubmitEvent) {
     event.preventDefault();
     restoreError = null;
     const file = backupFileInput?.files?.[0];
     if (!file) {
-      restoreError = 'Choose a Peel JSON backup file.';
+      restoreError = 'Choose a Peel backup file (.json or .peelenc).';
       return;
     }
 
+    const isEncrypted = file.name.toLowerCase().endsWith('.peelenc') || restoreIsEncrypted;
     restoring = true;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as unknown;
-      const res = await fetch('/api/backup/restore', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(parsed)
-      });
+      let res: Response;
+      if (isEncrypted) {
+        if (restorePassphrase.trim().length < 8) {
+          restoreError = 'Enter the backup passphrase (at least 8 characters).';
+          return;
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('passphrase', restorePassphrase.trim());
+        res = await fetch('/api/backup/encrypted', { method: 'POST', body: fd });
+      } else {
+        const text = await file.text();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text) as unknown;
+        } catch {
+          restoreError = 'Selected file is not valid JSON.';
+          return;
+        }
+        res = await fetch('/api/backup/restore', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(parsed)
+        });
+      }
+
       const body = (await res.json().catch(() => null)) as {
         ok?: boolean;
         restored?: { transactions: number };
@@ -260,10 +326,12 @@
         return;
       }
       restoreModalOpen = false;
+      restorePassphrase = '';
+      restoreIsEncrypted = false;
       await invalidateAll();
       showToast(`Restored ${body.restored?.transactions ?? 0} transactions`);
     } catch {
-      restoreError = 'Selected file is not valid JSON.';
+      restoreError = 'Could not restore backup file.';
     } finally {
       restoring = false;
     }
@@ -779,9 +847,16 @@
 
       <div class="divider"></div>
 
-      <form method="POST" action="?/logout" use:enhance>
-        <Button type="submit" variant="outline">Log out</Button>
-      </form>
+      <div class="card-actions">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={loggingOut}
+          onclick={() => void requestLogout()}
+        >
+          {loggingOut ? 'Logging out…' : 'Log out'}
+        </Button>
+      </div>
     </section>
   </div>
 </div>
@@ -891,21 +966,34 @@
 <Modal
   bind:open={restoreModalOpen}
   title="Restore from backup"
-  description="Replaces your current accounts, categories, and transactions with a Peel backup file."
+  description="Replaces your current accounts, categories, recurring rules, goals, and transactions with a plain (.json) or encrypted (.peelenc) Peel backup."
   maxWidth="460px"
 >
   <form class="card-form" onsubmit={(e) => void handleRestoreSubmit(e)}>
     <div class="control-block">
-      <label for="backup-file" class="control-label">Peel backup file (.json)</label>
+      <label for="backup-file" class="control-label">Peel backup file (.json or .peelenc)</label>
       <input
         id="backup-file"
         bind:this={backupFileInput}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,.peelenc"
         class="file-input"
+        onchange={handleBackupFileChange}
         required
       />
     </div>
+
+    {#if restoreIsEncrypted}
+      <Field
+        id="restore-passphrase"
+        name="passphrase"
+        type="password"
+        label="Backup passphrase"
+        bind:value={restorePassphrase}
+        placeholder="Passphrase used to encrypt this backup"
+        required
+      />
+    {/if}
 
     {#if restoreError}
       <p class="inline-error" role="alert">{restoreError}</p>
@@ -953,6 +1041,24 @@
       Delete all data
     </Button>
   </form>
+</Modal>
+
+<!-- Unsynced Offline Entries Logout Warning Modal -->
+<Modal
+  open={logoutConfirmCount > 0}
+  onOpenChange={(open) => {
+    if (!open) logoutConfirmCount = 0;
+  }}
+  title="Unsynced offline entries"
+  description="You have {logoutConfirmCount} unsynced {logoutConfirmCount === 1 ? 'entry' : 'entries'} on this device. Logging out will clear cached financial pages, and your unsynced entries will stay saved safely on this device until you log back in."
+  maxWidth="440px"
+>
+  <div class="card-actions">
+    <Button variant="secondary" onclick={() => (logoutConfirmCount = 0)}>Stay logged in</Button>
+    <Button variant="danger" disabled={loggingOut} onclick={() => void executeLogout()}>
+      {loggingOut ? 'Logging out…' : 'Log out & keep unsynced entries'}
+    </Button>
+  </div>
 </Modal>
 
 <style>

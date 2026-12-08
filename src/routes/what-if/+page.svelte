@@ -325,7 +325,7 @@
             <input type="hidden" name="spreadMonths" value={String(sug.months)} />
             <input type="hidden" name="goalId" value={useGoal ? selectedGoalId : ''} />
             <input type="hidden" name="accountId" value={defaultAccountId} />
-            <Button type="submit" variant="secondary" size="sm">Use this plan</Button>
+            <Button type="submit" variant="outline" size="sm">Use this plan</Button>
           </form>
         </div>
       {/if}

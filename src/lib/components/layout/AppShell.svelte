@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
   import { page } from '$app/state';
   import CalendarBlank from 'phosphor-svelte/lib/CalendarBlank';
   import ChartBar from 'phosphor-svelte/lib/ChartBar';
@@ -17,7 +16,12 @@
   import Trash from 'phosphor-svelte/lib/Trash';
   import Wallet from 'phosphor-svelte/lib/Wallet';
   import type { Snippet } from 'svelte';
-  import { BrandLogo, Modal, Switch } from '#lib/components/ui';
+  import { BrandLogo, Button, Modal, Switch } from '#lib/components/ui';
+  import {
+    clearFinancialPageCaches,
+    countOfflineTransactions,
+    flushOfflineQueue
+  } from '#lib/offline/queue';
   import { preferences } from '#lib/stores/preferences.svelte';
 
   interface Props {
@@ -27,6 +31,38 @@
   let { children }: Props = $props();
 
   let moreOpen = $state(false);
+  let logoutConfirmCount = $state(0);
+  let loggingOut = $state(false);
+
+  async function executeLogout() {
+    loggingOut = true;
+    try {
+      await clearFinancialPageCaches();
+      await fetch('/settings?/logout', {
+        method: 'POST',
+        body: new FormData()
+      }).catch(() => {});
+      moreOpen = false;
+      logoutConfirmCount = 0;
+      window.location.replace('/login');
+    } finally {
+      loggingOut = false;
+    }
+  }
+
+  async function requestLogout() {
+    if (loggingOut) return;
+    let pending = await countOfflineTransactions();
+    if (pending > 0 && navigator.onLine) {
+      const res = await flushOfflineQueue();
+      pending = res.remaining;
+    }
+    if (pending > 0) {
+      logoutConfirmCount = pending;
+      return;
+    }
+    await executeLogout();
+  }
 
   const desktopNav = [
     { href: '/', label: 'Home' },
@@ -252,12 +288,39 @@
 
     <div class="more-divider"></div>
 
-    <form method="POST" action="/settings?/logout" use:enhance>
-      <button type="submit" class="more-link more-link--danger">
-        <SignOut size={20} weight="bold" aria-hidden="true" />
-        <span>Log out</span>
-      </button>
-    </form>
+    <button
+      type="button"
+      class="more-link more-link--danger"
+      disabled={loggingOut}
+      onclick={() => void requestLogout()}
+    >
+      <SignOut size={20} weight="bold" aria-hidden="true" />
+      <span>{loggingOut ? 'Logging out…' : 'Log out'}</span>
+    </button>
+  </div>
+</Modal>
+
+<Modal
+  open={logoutConfirmCount > 0}
+  onOpenChange={(open) => {
+    if (!open) logoutConfirmCount = 0;
+  }}
+  title="Unsynced offline entries"
+  description="You have {logoutConfirmCount} unsynced {logoutConfirmCount === 1 ? 'entry' : 'entries'} on this device. Logging out will clear cached financial pages, and your unsynced entries will stay saved safely on this device until you log back in."
+  maxWidth="440px"
+>
+  <div class="more-menu">
+    <Button variant="secondary" fullWidth onclick={() => (logoutConfirmCount = 0)}>
+      Stay logged in
+    </Button>
+    <Button
+      variant="danger"
+      fullWidth
+      disabled={loggingOut}
+      onclick={() => void executeLogout()}
+    >
+      {loggingOut ? 'Logging out…' : 'Log out & keep unsynced entries'}
+    </Button>
   </div>
 </Modal>
 

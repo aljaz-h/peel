@@ -63,8 +63,13 @@
   }
 
   .chip--neutral {
-    background-color: var(--raised);
+    background-color: var(--card);
     color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .chip--interactive.chip--neutral {
+    background-color: var(--raised);
+    border-color: transparent;
   }
   .chip--interactive.chip--neutral:hover {
     background-color: var(--raised-hover);

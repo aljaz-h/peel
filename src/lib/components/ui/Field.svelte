@@ -69,10 +69,6 @@
     {/if}
   </label>
 
-  {#if hint}
-    <p id={hintId} class="field__hint">{hint}</p>
-  {/if}
-
   <div class="field__control">
     <input
       {id}
@@ -113,6 +109,10 @@
       </button>
     {/if}
   </div>
+
+  {#if hint}
+    <p id={hintId} class="field__hint">{hint}</p>
+  {/if}
 
   {#if error}
     <p id={errorId} class="field__error" role="alert">

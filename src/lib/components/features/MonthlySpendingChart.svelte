@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scaleBand } from 'd3-scale';
-  import { Axis, Bar, Chart, Svg } from 'layerchart';
+  import { Axis, Bar, Chart, Labels, Svg } from 'layerchart';
   import { formatCents } from '#lib/domain/money';
   import type { MonthlyBarPoint } from '#lib/server/queries/stats';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -16,28 +16,21 @@
   const chartData = $derived(
     bars.map((b) => ({
       ...b,
-      value: b.spentCents / 100
+      value: b.spentCents / 100,
+      formattedValue: preferences.blurAmounts
+        ? '•••'
+        : formatCents(b.spentCents, {
+            currencyCode: preferences.currencyCode,
+            locale: preferences.locale,
+            hideWholeDecimals: true
+          })
     }))
   );
 
-  const maxVal = $derived(Math.max(100, ...chartData.map((d) => d.value)) * 1.18);
+  const maxVal = $derived(Math.max(100, ...chartData.map((d) => d.value)) * 1.15);
 </script>
 
 <figure class="spend-figure">
-  <div class="bar-values" style:grid-template-columns="repeat({bars.length}, minmax(0, 1fr))">
-    {#each bars as b (b.month)}
-      <span class="bar-val tabular-nums">
-        {preferences.blurAmounts
-          ? '•••'
-          : formatCents(b.spentCents, {
-              currencyCode: preferences.currencyCode,
-              locale: preferences.locale,
-              hideWholeDecimals: true
-            })}
-      </span>
-    {/each}
-  </div>
-
   <div class="chart-box">
     <Chart
       data={chartData}
@@ -45,7 +38,7 @@
       xScale={scaleBand().padding(0.18)}
       y="value"
       yDomain={[0, maxVal]}
-      padding={{ top: 6, bottom: 28, left: 4, right: 4 }}
+      padding={{ top: 28, bottom: 28, left: 4, right: 4 }}
     >
       <Svg>
         {#each chartData as b (b.month)}
@@ -58,6 +51,15 @@
             onpointerleave={() => (hovered = null)}
           />
         {/each}
+
+        <Labels
+          placement="outside"
+          offset={8}
+          value="formattedValue"
+          fill="var(--muted)"
+          font-size={12}
+          font-weight={500}
+        />
 
         <Axis
           placement="bottom"
@@ -94,24 +96,9 @@
     gap: 6px;
   }
 
-  .bar-values {
-    display: grid;
-    gap: 6px;
-    text-align: center;
-  }
-
-  .bar-val {
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .chart-box {
     width: 100%;
-    height: 210px;
+    height: 235px;
   }
 
   .hover-readout {

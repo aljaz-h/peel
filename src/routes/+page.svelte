@@ -547,8 +547,29 @@
       grid-template-columns: 1fr;
     }
 
+    .home-col {
+      display: contents;
+    }
+
     .hero-card {
+      order: 1;
       padding: 24px;
+    }
+
+    .coming-card {
+      order: 2;
+    }
+
+    .month-card {
+      order: 3;
+    }
+
+    .forecast-card {
+      order: 4;
+    }
+
+    .goals-card {
+      order: 5;
     }
   }
 

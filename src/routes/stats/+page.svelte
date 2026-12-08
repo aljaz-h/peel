@@ -19,9 +19,7 @@
     { value: 'year', label: 'Year' }
   ] as const;
 
-  const maxCatCents = $derived(
-    Math.max(1, ...data.stats.categories.map((c) => c.spentCents))
-  );
+  const totalPeriodCents = $derived(Math.max(1, data.stats.totalSpentCents));
 
   function switchPeriod(next: StatsPeriod) {
     void goto(next === 'month' ? '/stats' : `/stats?period=${next}`, {
@@ -91,7 +89,7 @@
                   />
                 </span>
               </div>
-              <Progress value={cat.spentCents} max={maxCatCents} label="{cat.name} spending" />
+              <Progress value={cat.spentCents} max={totalPeriodCents} label="{cat.name} spending" />
             </div>
           {/each}
         </div>

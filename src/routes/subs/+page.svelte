@@ -764,11 +764,6 @@
     color: var(--muted);
   }
 
-  .kpi-label--ink,
-  .kpi-sub--ink {
-    color: var(--ink);
-  }
-
   .kpi-value {
     font-size: clamp(1.8rem, 3vw, 2.4rem);
     line-height: 1.08;
@@ -777,6 +772,11 @@
   .kpi-sub {
     font-size: 0.875rem;
     color: var(--muted);
+  }
+
+  .kpi-label--ink,
+  .kpi-sub--ink {
+    color: var(--ink);
   }
 
   .list-card,

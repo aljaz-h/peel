@@ -11,35 +11,43 @@
   let { cents, currencyCode, blurred = false }: Props = $props();
 
   const currency = $derived(getCurrencyOption(currencyCode));
-  // Display value only; all math remains strictly integer cents
-  const displayValue = $derived(cents / 100);
+  const isNegative = $derived(cents < 0);
+  const absCents = $derived(Math.abs(cents));
+  const wholeUnits = $derived(Math.trunc(absCents / 100));
+  const fracStr = $derived(String(absCents % 100).padStart(2, '0'));
 </script>
 
 {#if blurred}
   <span class="hero-blurred font-display" aria-label="Amount hidden">••••</span>
 {:else}
   <span class="hero-flow font-display tabular-nums">
-    <NumberFlow
-      value={displayValue}
+    {#if isNegative}<span aria-hidden="true">−</span>{/if}<NumberFlow
+      value={wholeUnits}
       locales={currency.locale}
       format={{
         style: 'currency',
         currency: currency.code,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
       }}
       respectMotionPreference={true}
-    />
+    /><span class="hero-cents">.{fracStr}</span>
   </span>
 {/if}
 
 <style>
   .hero-flow,
   .hero-blurred {
-    font-size: clamp(2.85rem, 6vw, 4.75rem);
+    font-size: clamp(2.9rem, 6.2vw, 4.9rem);
     line-height: 1.02;
     letter-spacing: -0.03em;
-    display: inline-block;
+    display: inline-flex;
+    align-items: baseline;
+  }
+
+  .hero-cents {
+    font-size: 0.56em;
+    letter-spacing: -0.02em;
   }
 
   .hero-blurred {
