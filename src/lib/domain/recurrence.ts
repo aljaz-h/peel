@@ -25,6 +25,8 @@ export interface RecurringRuleSpec {
   cancelByDate: string | null;
   remindDaysBefore: number | null;
   autoPost: boolean;
+  cushionEnabled?: boolean;
+  cushionStartedOn?: string | null;
   accountId: string;
   categoryId: string | null;
 }

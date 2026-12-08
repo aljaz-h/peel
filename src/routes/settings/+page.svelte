@@ -10,6 +10,7 @@
   import { flip } from 'svelte/animate';
   import { APP_NAME, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
   import { formatShortDate } from '#lib/domain/dates';
+  import { parseMoneyToCents } from '#lib/domain/money';
   import {
     Button,
     Chip,
@@ -43,6 +44,7 @@
   let theme = $state<ThemeChoice>('dark');
   let currencyCode = $state('EUR');
   let blurAmounts = $state(false);
+  let comfortCushion = $state('50.00');
 
   // Account password state
   let currentPassword = $state('');
@@ -69,6 +71,10 @@
   let newCategoryKind = $state<'expense' | 'income'>('expense');
   let renamingCat = $state<CategoryRecord | null>(null);
   let renameValue = $state('');
+  let limitCat = $state<CategoryRecord | null>(null);
+  let limitValue = $state('');
+  let limitSaving = $state(false);
+  let limitError = $state<string | null>(null);
 
   // Restore backup modal state
   let restoreModalOpen = $state(false);
@@ -213,6 +219,7 @@
     theme = data.settings.theme;
     currencyCode = data.settings.currencyCode;
     blurAmounts = data.settings.blurAmounts;
+    comfortCushion = (data.comfortCents / 100).toFixed(2);
   });
 
   const themeOptions = [
@@ -270,6 +277,39 @@
     });
     if (res.ok) {
       showToast('Category order saved');
+    }
+  }
+
+  async function saveCategoryLimit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!limitCat || limitSaving) return;
+    limitError = null;
+    const raw = limitValue.trim();
+    let cents: number | null = null;
+    if (raw !== '') {
+      cents = parseMoneyToCents(raw);
+      if (cents === null || cents <= 0) {
+        limitError = 'Enter a positive amount, or leave blank to remove the limit.';
+        return;
+      }
+    }
+    limitSaving = true;
+    try {
+      const res = await fetch(`/api/categories/${limitCat.id}/limit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ monthlyLimitCents: cents })
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        limitError = body?.error ?? 'Could not save category limit.';
+        return;
+      }
+      limitCat = null;
+      await invalidateAll();
+      showToast(cents ? 'Monthly limit saved' : 'Monthly limit removed');
+    } finally {
+      limitSaving = false;
     }
   }
 
@@ -394,6 +434,15 @@
           label="Blur amounts by default"
           description="Hide monetary amounts across screens until toggled off."
           bind:checked={blurAmounts}
+        />
+
+        <Field
+          id="settings-comfort"
+          name="comfortCushion"
+          label="Comfort cushion"
+          hint="Used for 'Tight' affordability checks and Low point warnings (default €50)."
+          inputmode="decimal"
+          bind:value={comfortCushion}
         />
 
         {#if data.payday.hasMainPaydayRule}
@@ -607,9 +656,34 @@
             <div class="dnd-row__left">
               <DotsSixVertical size={18} weight="bold" class="drag-icon" aria-hidden="true" />
               <span class="row-title">{cat.name}</span>
+              {#if cat.monthlyLimitCents}
+                <Chip tone="neutral">
+                  Limit
+                  <MoneyAmount
+                    cents={cat.monthlyLimitCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    hideWholeDecimals
+                    blurred={preferences.blurAmounts}
+                  />
+                </Chip>
+              {/if}
             </div>
 
             <div class="item-row__actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onclick={() => {
+                  limitCat = cat;
+                  limitValue = cat.monthlyLimitCents ? (cat.monthlyLimitCents / 100).toFixed(2) : '';
+                  limitError = null;
+                }}
+              >
+                {cat.monthlyLimitCents ? 'Edit limit' : 'Set limit'}
+              </Button>
+
               <button
                 type="button"
                 class="icon-btn"
@@ -875,6 +949,51 @@
   </div>
 </div>
 
+<!-- Monthly Category Limit Modal -->
+<Modal
+  open={limitCat !== null}
+  onOpenChange={(open) => {
+    if (!open) limitCat = null;
+  }}
+  title={limitCat ? `${limitCat.name} monthly limit` : 'Monthly limit'}
+  description="Quiet until you reach 80% of this limit in a month. Leave blank to turn off."
+  maxWidth="440px"
+>
+  <form class="card-form" onsubmit={(e) => void saveCategoryLimit(e)}>
+    <Field
+      id="cat-limit-amount"
+      name="monthlyLimit"
+      label="Monthly limit"
+      bind:value={limitValue}
+      placeholder="e.g. 300"
+      inputmode="decimal"
+    />
+
+    {#if limitError}
+      <p class="inline-error" role="alert">{limitError}</p>
+    {/if}
+
+    <div class="card-actions">
+      <Button type="submit" variant="primary" disabled={limitSaving}>
+        {limitSaving ? 'Saving…' : 'Save limit'}
+      </Button>
+      {#if limitCat?.monthlyLimitCents}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={limitSaving}
+          onclick={() => {
+            limitValue = '';
+            void saveCategoryLimit(new SubmitEvent('submit'));
+          }}
+        >
+          Remove limit
+        </Button>
+      {/if}
+    </div>
+  </form>
+</Modal>
+
 <!-- Add/Edit Account Modal -->
 <Modal
   bind:open={accountModalOpen}
@@ -1100,6 +1219,7 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+    min-width: 0;
   }
 
   .settings-card--wide {
@@ -1169,7 +1289,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px 12px;
     padding: 12px 14px;
     border-radius: var(--radius-row);
     background-color: var(--raised);
@@ -1207,7 +1328,9 @@
   .dnd-row__left {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    min-width: 0;
   }
 
   .dnd-row :global(.drag-icon) {

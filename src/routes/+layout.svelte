@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
+  import AffordabilityModal from '#lib/components/features/AffordabilityModal.svelte';
   import BalanceCheckModal from '#lib/components/features/BalanceCheckModal.svelte';
   import CommandBar from '#lib/components/features/CommandBar.svelte';
   import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -106,6 +107,7 @@
     today={data.today}
   />
   <BalanceCheckModal accounts={data.accounts} today={data.today} />
+  <AffordabilityModal />
   <CommandBar
     accounts={data.accounts}
     categories={data.categories}

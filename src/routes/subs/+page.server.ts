@@ -6,6 +6,7 @@ import { parseMoneyToCents } from '#lib/domain/money';
 import { normalizeToMonthlyAndYearlyCents } from '#lib/domain/recurrence';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { userSettings } from '#lib/server/db/schema';
+import { getSpottedSubscriptionsForOwner } from '#lib/server/queries/planning';
 import {
   acknowledgePriceChange,
   createRecurringRule,
@@ -80,9 +81,12 @@ export const load: PageServerLoad = ({ locals }) => {
     }
   }
 
+  const spottedSubscriptions = getSpottedSubscriptionsForOwner(handle, ownerId, today);
+
   return {
     today,
     rules,
+    spottedSubscriptions,
     historyByRule,
     stats: {
       activeCount: activeExpenses.length,

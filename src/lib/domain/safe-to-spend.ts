@@ -1,3 +1,4 @@
+import { computeActiveBillCushions, type BillCushionItem } from './bill-cushion';
 import { addDays } from './dates';
 import {
   generateRuleOccurrences,
@@ -33,10 +34,12 @@ export interface SafeToSpendBreakdown {
   spendableBalanceCents: number;
   reservedGoalSavingsCents: number;
   unpaidBillsCents: number;
+  billCushionsCents: number;
   plannedGoalsCents: number;
   spendableAccounts: Array<{ id: string; name: string; balanceCents: number }>;
   reservedGoals: Array<{ id: string; name: string; reservedCents: number }>;
   unpaidBills: RecurringOccurrence[];
+  billCushions: BillCushionItem[];
   plannedGoals: Array<{ id: string; name: string; remainingPlannedCents: number }>;
 }
 
@@ -101,6 +104,18 @@ export function computeSafeToSpend(input: {
   );
   const unpaidBillsCents = unpaidBills.reduce((s, b) => s + b.amountCents, 0);
 
+  // 3b. Virtual bill cushions for quarterly/yearly bills due in FUTURE pay cycles.
+  // Any bill due in the current cycle is already deducted in `unpaidBills` above, so
+  // `computeActiveBillCushions` returns 0 for it (never double-deducted).
+  const billCushions = computeActiveBillCushions({
+    today: input.today,
+    payday,
+    rules: input.rules,
+    overrides: input.overrides,
+    paidMap: input.paidMap
+  });
+  const billCushionsCents = billCushions.reduce((s, c) => s + c.reservedNowCents, 0);
+
   // 4. Planned goal contributions remaining for this pay cycle
   const plannedGoals: Array<{ id: string; name: string; remainingPlannedCents: number }> = [];
   for (const g of input.goals) {
@@ -120,7 +135,11 @@ export function computeSafeToSpend(input: {
   const plannedGoalsCents = plannedGoals.reduce((s, g) => s + g.remainingPlannedCents, 0);
 
   const safeToSpendCents =
-    spendableBalanceCents - reservedGoalSavingsCents - unpaidBillsCents - plannedGoalsCents;
+    spendableBalanceCents -
+    reservedGoalSavingsCents -
+    unpaidBillsCents -
+    billCushionsCents -
+    plannedGoalsCents;
 
   const dailyAllowanceCents = Math.trunc(safeToSpendCents / Math.max(1, payday.daysUntilPayday));
 
@@ -131,10 +150,12 @@ export function computeSafeToSpend(input: {
     spendableBalanceCents,
     reservedGoalSavingsCents,
     unpaidBillsCents,
+    billCushionsCents,
     plannedGoalsCents,
     spendableAccounts,
     reservedGoals,
     unpaidBills,
+    billCushions,
     plannedGoals
   };
 }

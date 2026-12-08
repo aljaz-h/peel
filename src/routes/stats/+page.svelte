@@ -145,6 +145,62 @@
       <p class="muted">per month</p>
     </section>
   </div>
+
+  <!-- Monthly category limits card (only shows categories that have limits set) -->
+  {#if data.categoryLimits.length > 0}
+    <section class="peel-card limits-card" aria-labelledby="stats-limits-heading">
+      <div class="card-head">
+        <h2 id="stats-limits-heading">Category limits</h2>
+        <Button href="/settings#categories" variant="secondary" size="sm">Edit limits</Button>
+      </div>
+
+      <div class="cat-list">
+        {#each data.categoryLimits as lim (lim.categoryId)}
+          <div class="cat-row">
+            <div class="cat-row__head">
+              <span class="cat-name">{lim.categoryName}</span>
+              <span class="muted tabular-nums">
+                <MoneyAmount
+                  cents={lim.spentCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  hideWholeDecimals
+                  blurred={preferences.blurAmounts}
+                />
+                of
+                <MoneyAmount
+                  cents={lim.monthlyLimitCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  hideWholeDecimals
+                  blurred={preferences.blurAmounts}
+                />
+              </span>
+            </div>
+            <Progress
+              value={Math.min(lim.spentCents, lim.monthlyLimitCents)}
+              max={lim.monthlyLimitCents}
+              tone={lim.status === 'over' ? 'coral' : 'lime'}
+              label="{lim.categoryName} monthly limit"
+            />
+            {#if lim.status === 'over'}
+              <p class="limit-over">
+                {lim.categoryName} is
+                <MoneyAmount
+                  cents={lim.overByCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  hideWholeDecimals
+                  blurred={preferences.blurAmounts}
+                />
+                over.
+              </p>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -152,6 +208,18 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
+  }
+
+  .limits-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .limit-over {
+    font-size: 0.875rem;
+    color: var(--coral-text);
+    font-weight: 500;
   }
 
   .page-head {

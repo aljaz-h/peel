@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import Plus from 'phosphor-svelte/lib/Plus';
   import { APP_NAME } from '#lib/config';
   import ForecastChart from '#lib/components/features/ForecastChart.svelte';
@@ -19,6 +19,32 @@
 
   let breakdownOpen = $state(false);
   let remindBeforeBills = $derived(data.remindBeforeBills);
+  let dismissingLowPoint = $state(false);
+  let forecastSectionEl = $state<HTMLElement | null>(null);
+
+  const showLowPoint = $derived(data.lowPoint.isBelowComfort && !data.lowPoint.isDismissed);
+
+  async function dismissLowPoint() {
+    if (dismissingLowPoint) return;
+    dismissingLowPoint = true;
+    try {
+      const res = await fetch('/api/planning/low-point-dismiss', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dismissKey: data.lowPoint.dismissKey })
+      });
+      if (res.ok) {
+        await invalidateAll();
+        showToast('Low point warning dismissed until it changes');
+      }
+    } finally {
+      dismissingLowPoint = false;
+    }
+  }
+
+  function scrollToForecast() {
+    forecastSectionEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   const isNegative = $derived(data.safeToSpend.safeToSpendCents < 0);
 
@@ -134,7 +160,57 @@
         </div>
       </section>
 
-      <section class="peel-card forecast-card" aria-labelledby="forecast-heading">
+      {#if showLowPoint}
+        <section class="peel-card low-point-card" aria-labelledby="low-point-heading">
+          <div class="low-point-banner">
+            <p id="low-point-heading" class="low-point-banner__amount font-display tabular-nums">
+              <MoneyAmount
+                cents={data.lowPoint.lowestBalanceCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                blurred={preferences.blurAmounts}
+              />
+            </p>
+            <p class="low-point-banner__sub">
+              your lowest point, on {formatShortDate(data.lowPoint.lowestDate, preferences.locale)}
+            </p>
+          </div>
+          <p class="low-point-reason">
+            {#if data.lowPoint.contributingBills.length > 0}
+              {data.lowPoint.contributingBills.join(' and ')}
+              {data.lowPoint.contributingBills.length === 1 ? 'lands' : 'land'} before your
+              {formatShortDate(data.safeToSpend.payday.nextPaydayDate, preferences.locale)} pay.
+            {:else}
+              Projected balance falls below your
+              <MoneyAmount
+                cents={data.lowPoint.comfortCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+              comfort cushion.
+            {/if}
+          </p>
+          <div class="low-point-actions">
+            <Button variant="secondary" size="sm" onclick={scrollToForecast}>Show forecast</Button>
+            <Button
+              variant="text"
+              size="sm"
+              disabled={dismissingLowPoint}
+              onclick={() => void dismissLowPoint()}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </section>
+      {/if}
+
+      <section
+        bind:this={forecastSectionEl}
+        class="peel-card forecast-card"
+        aria-labelledby="forecast-heading"
+      >
         <div class="card-head">
           <div>
             <h2 id="forecast-heading">What’s next</h2>
@@ -212,6 +288,60 @@
           />
         </div>
       </section>
+
+      {#if data.activeLimitAlerts.length > 0}
+        <section class="peel-card limits-home-card" aria-labelledby="home-limits-heading">
+          <div class="card-head">
+            <h2 id="home-limits-heading">Category limits</h2>
+            <a href="/stats" class="muted-link">View in Stats</a>
+          </div>
+          <div class="limits-home-list">
+            {#each data.activeLimitAlerts as lim (lim.categoryId)}
+              <div class="limit-home-row">
+                <div class="limit-home-row__head">
+                  <strong>{lim.categoryName}</strong>
+                  <span class="muted tabular-nums">
+                    <MoneyAmount
+                      cents={lim.spentCents}
+                      currencyCode={preferences.currencyCode}
+                      locale={preferences.locale}
+                      hideWholeDecimals
+                      blurred={preferences.blurAmounts}
+                    />
+                    of
+                    <MoneyAmount
+                      cents={lim.monthlyLimitCents}
+                      currencyCode={preferences.currencyCode}
+                      locale={preferences.locale}
+                      hideWholeDecimals
+                      blurred={preferences.blurAmounts}
+                    />
+                  </span>
+                </div>
+                <Progress
+                  value={Math.min(lim.spentCents, lim.monthlyLimitCents)}
+                  max={lim.monthlyLimitCents}
+                  tone={lim.status === 'over' ? 'coral' : 'lime'}
+                  label="{lim.categoryName} monthly limit"
+                />
+                {#if lim.status === 'over'}
+                  <p class="limit-home-over">
+                    {lim.categoryName} is
+                    <MoneyAmount
+                      cents={lim.overByCents}
+                      currencyCode={preferences.currencyCode}
+                      locale={preferences.locale}
+                      hideWholeDecimals
+                      blurred={preferences.blurAmounts}
+                    />
+                    over.
+                  </p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
 
       <section class="peel-card month-card" aria-labelledby="month-heading">
         <div class="card-head">
@@ -388,10 +518,68 @@
   .forecast-card,
   .coming-card,
   .month-card,
-  .goals-card {
+  .goals-card,
+  .low-point-card,
+  .limits-home-card {
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  .low-point-banner {
+    background-color: var(--coral);
+    color: var(--ink);
+    border-radius: 22px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .low-point-banner__amount {
+    font-size: 2.35rem;
+    line-height: 1.1;
+  }
+
+  .low-point-banner__sub {
+    font-size: 0.9375rem;
+  }
+
+  .low-point-reason {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .low-point-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .limits-home-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .limit-home-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .limit-home-row__head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.9375rem;
+  }
+
+  .limit-home-over {
+    font-size: 0.875rem;
+    color: var(--coral-text);
+    font-weight: 500;
   }
 
   .forecast-controls {

@@ -1,9 +1,12 @@
+import { eq } from 'drizzle-orm';
 import { buildForecastSeries, type ForecastPoint } from '#lib/domain/forecast';
+import { computeLowPointAnalysis, type LowPointResult } from '#lib/domain/planning';
 import {
   computeSafeToSpend,
   type SafeToSpendBreakdown
 } from '#lib/domain/safe-to-spend';
 import type { DatabaseHandle } from '../db';
+import { userSettings } from '../db/schema';
 import type { AccountWithBalance } from './accounts';
 import { listAccountsWithBalances } from './accounts';
 import { listGoalsWithDetails, type GoalWithDetails } from './goals';
@@ -18,6 +21,8 @@ export interface OwnerFinancialOverview {
   safeToSpend: SafeToSpendBreakdown;
   forecast: ForecastPoint[];
   goals: GoalWithDetails[];
+  lowPoint: LowPointResult;
+  comfortCents: number;
 }
 
 export function getOwnerFinancialOverview(
@@ -65,9 +70,35 @@ export function getOwnerFinancialOverview(
     locale: options?.locale
   });
 
+  const settingsRow = handle.db
+    .select({
+      comfortCents: userSettings.comfortCents,
+      lowPointDismissedKey: userSettings.lowPointDismissedKey
+    })
+    .from(userSettings)
+    .where(eq(userSettings.ownerId, ownerId))
+    .get();
+  const comfortCents = settingsRow?.comfortCents ?? 5000;
+  const lowPointDismissedKey = settingsRow?.lowPointDismissedKey ?? null;
+
+  const lowPoint = computeLowPointAnalysis({
+    today,
+    startingAvailableCents,
+    horizonDays: Math.max(90, horizonMonths * 31),
+    payday: safeToSpend.payday,
+    rules,
+    overrides,
+    paidMap,
+    goals,
+    comfortCents,
+    dismissedKey: lowPointDismissedKey
+  });
+
   return {
     safeToSpend,
     forecast,
-    goals
+    goals,
+    lowPoint,
+    comfortCents
   };
 }

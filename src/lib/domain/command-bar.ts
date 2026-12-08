@@ -101,6 +101,15 @@ export type CommandItem =
     }
   | {
       id: string;
+      kind: 'afford';
+      mutatesMoney: false;
+      title: string;
+      subtitle: string;
+      badge: string;
+      priceCents: number | null;
+    }
+  | {
+      id: string;
       kind: 'action';
       mutatesMoney: false;
       title: string;
@@ -151,8 +160,11 @@ export function buildCommandSuggestions(input: {
   let unambiguousMoneyIndex: number | null = null;
 
   // 1. Explicit quick-entry add (requires BOTH amount and description -> unambiguous!)
+  // Skip if the user explicitly typed "afford ..." / "can i afford ..."
+  const explicitAfford = /^(?:can\s+i\s+)?afford(?:\s+(.*))?$/i.exec(q);
   const parsed = parseQuickEntry(q);
   if (
+    !explicitAfford &&
     parsed.amountCents !== null &&
     parsed.amountCents > 0 &&
     parsed.description.trim().length > 0 &&
@@ -243,10 +255,47 @@ export function buildCommandSuggestions(input: {
     });
   }
 
-  // 4. Safe non-money actions (Balance check, Search, Navigation, Toggles)
+  // 4. Safe non-money actions (Can I afford it?, Balance check, Search, Navigation, Toggles)
   const safeItems: CommandItem[] = [];
 
-  if (q && !explicitPay) {
+  // Affordability check: explicit ("can i afford 300", "afford 45") OR alongside any quick-entry amount ("12 lunch")
+  if (explicitAfford) {
+    const rest = (explicitAfford[1] ?? '').trim();
+    const parsedAfford = rest ? parseQuickEntry(rest) : { amountCents: null };
+    const priceCents =
+      parsedAfford.amountCents && parsedAfford.amountCents > 0 ? parsedAfford.amountCents : null;
+    safeItems.push({
+      id: `afford:${priceCents ?? 'prompt'}`,
+      kind: 'afford',
+      mutatesMoney: false,
+      title: priceCents ? `Can I afford ${fmtMoney(priceCents)}?` : 'Can I afford it?',
+      subtitle: 'Check against Safe to spend and forecast before payday',
+      badge: 'Check',
+      priceCents
+    });
+  } else if (parsed.amountCents !== null && parsed.amountCents > 0 && parsed.inferredType !== 'income') {
+    safeItems.push({
+      id: `afford:${parsed.amountCents}`,
+      kind: 'afford',
+      mutatesMoney: false,
+      title: `Can I afford ${fmtMoney(parsed.amountCents)}?`,
+      subtitle: 'Check without changing any data',
+      badge: 'Check',
+      priceCents: parsed.amountCents
+    });
+  } else if (!q) {
+    safeItems.push({
+      id: 'afford:prompt',
+      kind: 'afford',
+      mutatesMoney: false,
+      title: 'Can I afford it?',
+      subtitle: 'Quick Yes / Tight / Not yet check before payday',
+      badge: 'Check',
+      priceCents: null
+    });
+  }
+
+  if (q && !explicitPay && !explicitAfford) {
     const searchTerm = parsed.description.trim() || q;
     safeItems.push({
       id: `search:${searchTerm}`,

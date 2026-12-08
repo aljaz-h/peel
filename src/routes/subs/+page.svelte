@@ -15,6 +15,7 @@
     Field,
     Modal,
     MoneyAmount,
+    Progress,
     SegmentedControl,
     Select,
     Switch,
@@ -23,6 +24,7 @@
   } from '#lib/components/ui';
   import { diffDays, formatShortDate } from '#lib/domain/dates';
   import type { RecurrenceFrequency, RecurringKind, RecurringStatus } from '#lib/domain/recurrence';
+  import type { SpottedSubscription } from '#lib/domain/subscription-spotting';
   import type { EnrichedRecurringRule } from '#lib/server/queries/recurring';
   import { preferences } from '#lib/stores/preferences.svelte';
   import type { ActionData, PageData } from './$types';
@@ -40,6 +42,17 @@
   let historyModalRule = $state<EnrichedRecurringRule | null>(null);
   let moveModalRule = $state<EnrichedRecurringRule | null>(null);
   let moveDate = $state('');
+  let cushionConfirmRule = $state<EnrichedRecurringRule | null>(null);
+  let cushionBusyId = $state<string | null>(null);
+
+  const cushionEligibleRules = $derived(
+    data.rules.filter(
+      (r) =>
+        r.kind !== 'income' &&
+        (r.status === 'active' || r.status === 'trial') &&
+        (r.frequency === 'quarterly' || r.frequency === 'yearly')
+    )
+  );
 
   // Form fields
   let name = $state('');
@@ -225,6 +238,70 @@
     if (res.ok) {
       await invalidateAll();
       showToast(`Marked ${r.name} paid`);
+    }
+  }
+
+  function openTrackSpotted(s: SpottedSubscription) {
+    editing = null;
+    name = s.displayName;
+    kind = 'subscription';
+    isMainPayday = false;
+    amount = (s.suggestedAmountCents / 100).toFixed(2);
+    frequency = 'monthly';
+    anchorDate = s.lastDate;
+    trackFromDate = data.today;
+    endDate = '';
+    accountId = s.lastAccountId || (data.accounts[0]?.id ?? '');
+    categoryId = s.lastCategoryId ?? '';
+    status = 'active';
+    trialEndsOn = '';
+    cancelByDate = '';
+    autoPost = false;
+    modalOpen = true;
+  }
+
+  async function dismissSpotted(normalizedName: string) {
+    const res = await fetch('/api/planning/spotted-dismiss', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ normalizedName })
+    });
+    if (res.ok) {
+      await invalidateAll();
+      showToast('Dismissed suggestion');
+    }
+  }
+
+  async function setCushion(rule: EnrichedRecurringRule, enabled: boolean) {
+    if (cushionBusyId) return;
+    cushionBusyId = rule.id;
+    try {
+      const res = await fetch(`/api/recurring/${rule.id}/cushion`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      if (res.ok) {
+        cushionConfirmRule = null;
+        await invalidateAll();
+        showToast(
+          enabled
+            ? `Reserving cushion for ${rule.name}`
+            : `Bill cushion off for ${rule.name}`
+        );
+      } else {
+        showToast('Could not update bill cushion');
+      }
+    } finally {
+      cushionBusyId = null;
+    }
+  }
+
+  function handleCushionToggle(rule: EnrichedRecurringRule, nextChecked: boolean) {
+    if (nextChecked) {
+      cushionConfirmRule = rule;
+    } else {
+      void setCushion(rule, false);
     }
   }
 
@@ -476,6 +553,137 @@
     {/if}
   </section>
 
+  <!-- Spotted recurring subscriptions (suggest only; remembers dismissals) -->
+  {#if data.spottedSubscriptions.length > 0}
+    <section class="peel-card spotted-card" aria-labelledby="spotted-heading">
+      <h2 id="spotted-heading">Spotted a subscription</h2>
+      <div class="spotted-list">
+        {#each data.spottedSubscriptions as sub (sub.normalizedName)}
+          <div class="spotted-item">
+            <p class="spotted-item__text">
+              You paid <strong>“{sub.displayName}”</strong>
+              <MoneyAmount
+                cents={sub.suggestedAmountCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                blurred={preferences.blurAmounts}
+              />
+              {sub.occurrencesCount} months in a row.
+            </p>
+            <div class="spotted-item__actions">
+              <Button variant="primary" size="sm" onclick={() => openTrackSpotted(sub)}>
+                Track it
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onclick={() => void dismissSpotted(sub.normalizedName)}
+              >
+                Not a subscription
+              </Button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <!-- Yearly & quarterly bill cushion (optional, starts switched off) -->
+  {#if cushionEligibleRules.length > 0}
+    <section class="peel-card cushion-card" aria-labelledby="cushion-heading">
+      <div class="card-head">
+        <h2 id="cushion-heading">Yearly & quarterly bill cushion</h2>
+        <span class="muted">Virtual reserve — no transfers</span>
+      </div>
+
+      <div class="cushion-list">
+        {#each cushionEligibleRules as rule (rule.id)}
+          {@const activeCushion = rule.cushion}
+          {@const preview = rule.cushionPreviewIfEnabled}
+          <div class="cushion-item">
+            <div class="cushion-summary-row">
+              <span class="cushion-summary-row__title">
+                {rule.name},
+                <MoneyAmount
+                  cents={rule.amountCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  hideWholeDecimals
+                  blurred={preferences.blurAmounts}
+                />
+                {#if rule.nextOccurrence}
+                  due {formatShortDate(rule.nextOccurrence.effectiveDueDate, preferences.locale)}
+                {/if}
+              </span>
+              <span class="muted tabular-nums">
+                {#if activeCushion && !activeCushion.isDueThisCycle}
+                  <MoneyAmount
+                    cents={activeCushion.sharePerCycleCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    blurred={preferences.blurAmounts}
+                  />
+                  / cycle
+                {:else if activeCushion?.isDueThisCycle}
+                  Due this cycle (full bill in Safe to spend)
+                {:else if preview && !preview.isDueThisCycle}
+                  <MoneyAmount
+                    cents={preview.sharePerCycleCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    blurred={preferences.blurAmounts}
+                  />
+                  / cycle
+                {:else}
+                  {rule.frequency}
+                {/if}
+              </span>
+            </div>
+
+            {#if activeCushion && !activeCushion.isDueThisCycle}
+              <div class="cushion-progress">
+                <div class="cushion-progress__head">
+                  <span>Set aside</span>
+                  <span class="muted tabular-nums">
+                    <MoneyAmount
+                      cents={activeCushion.reservedNowCents}
+                      currencyCode={preferences.currencyCode}
+                      locale={preferences.locale}
+                      hideWholeDecimals
+                      blurred={preferences.blurAmounts}
+                    />
+                    of
+                    <MoneyAmount
+                      cents={activeCushion.billAmountCents}
+                      currencyCode={preferences.currencyCode}
+                      locale={preferences.locale}
+                      hideWholeDecimals
+                      blurred={preferences.blurAmounts}
+                    />
+                  </span>
+                </div>
+                <Progress
+                  value={activeCushion.reservedNowCents}
+                  max={activeCushion.billAmountCents}
+                  tone="sky"
+                  label="{rule.name} cushion progress"
+                />
+              </div>
+            {/if}
+
+            <Switch
+              id="cushion-{rule.id}"
+              label="Reserve it from safe to spend"
+              checked={Boolean(rule.cushionEnabled)}
+              disabled={cushionBusyId === rule.id}
+              onchange={(next) => handleCushionToggle(rule, next)}
+            />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <!-- Reminders card (matching Subs mockup) -->
   <section class="peel-card reminders-card" aria-labelledby="reminders-heading">
     <h2 id="reminders-heading">Reminders</h2>
@@ -522,6 +730,65 @@
     </form>
   </section>
 </div>
+
+<!-- Confirm enabling bill cushion (shows Safe-to-spend impact before confirming) -->
+<Modal
+  open={cushionConfirmRule !== null}
+  onOpenChange={(open) => {
+    if (!open) cushionConfirmRule = null;
+  }}
+  title={cushionConfirmRule ? `Reserve for ${cushionConfirmRule.name}?` : 'Reserve bill cushion?'}
+  maxWidth="440px"
+>
+  {#if cushionConfirmRule}
+    {@const preview = cushionConfirmRule.cushionPreviewIfEnabled}
+    <div class="modal-form">
+      {#if preview && !preview.isDueThisCycle}
+        <p class="muted">
+          Enabling this virtual cushion now will reserve
+          <strong>
+            <MoneyAmount
+              cents={preview.reservedNowCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              blurred={preferences.blurAmounts}
+            />
+          </strong>
+          from Safe to spend today (about
+          <MoneyAmount
+            cents={preview.sharePerCycleCents}
+            currencyCode={preferences.currencyCode}
+            locale={preferences.locale}
+            blurred={preferences.blurAmounts}
+          />
+          per pay cycle across {preview.totalCycles} cycles until
+          {formatShortDate(preview.nextDueDate, preferences.locale)}).
+        </p>
+        <p class="muted">
+          No bank transfer is created. In the cycle when the bill is due, only the full bill is
+          deducted — never both.
+        </p>
+      {:else}
+        <p class="muted">
+          This bill is already due in the current pay cycle, so the full amount is already counted in
+          Safe to spend. Enabling the cushion takes €0 extra today and begins reserving after this
+          payment.
+        </p>
+      {/if}
+
+      <div class="modal-actions">
+        <Button
+          variant="primary"
+          disabled={cushionBusyId === cushionConfirmRule.id}
+          onclick={() => void setCushion(cushionConfirmRule!, true)}
+        >
+          {cushionBusyId === cushionConfirmRule.id ? 'Saving…' : 'Confirm reserve'}
+        </Button>
+        <Button variant="secondary" onclick={() => (cushionConfirmRule = null)}>Cancel</Button>
+      </div>
+    </div>
+  {/if}
+</Modal>
 
 <!-- Add/Edit Recurring Modal -->
 <Modal
@@ -871,6 +1138,86 @@
 
   .icon-btn--danger:hover {
     color: var(--coral-text);
+  }
+
+  .spotted-card,
+  .cushion-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .spotted-list,
+  .cushion-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .spotted-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .spotted-item__text {
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+
+  .spotted-item__text strong {
+    color: var(--text);
+  }
+
+  .spotted-item__actions,
+  .modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .cushion-item {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .cushion-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+    font-size: 0.9375rem;
+  }
+
+  .cushion-summary-row__title {
+    font-weight: 600;
+  }
+
+  .cushion-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .cushion-progress__head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.9375rem;
+    font-weight: 600;
   }
 
   .reminders-form,

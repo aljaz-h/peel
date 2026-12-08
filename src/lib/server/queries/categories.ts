@@ -10,6 +10,7 @@ export interface CategoryRecord {
   name: string;
   kind: CategoryKind;
   icon: string | null;
+  monthlyLimitCents: number | null;
   sortOrder: number;
   archivedAt: number | null;
 }
@@ -29,6 +30,7 @@ export function listCategories(
       name: categories.name,
       kind: categories.kind,
       icon: categories.icon,
+      monthlyLimitCents: categories.monthlyLimitCents,
       sortOrder: categories.sortOrder,
       archivedAt: categories.archivedAt
     })
@@ -89,6 +91,24 @@ export function setCategoryArchived(
   const res = handle.db
     .update(categories)
     .set({ archivedAt: archived ? Date.now() : null })
+    .where(and(eq(categories.id, categoryId), eq(categories.ownerId, ownerId)))
+    .run();
+
+  return res.changes > 0;
+}
+
+export function setCategoryMonthlyLimit(
+  handle: DatabaseHandle,
+  ownerId: string,
+  categoryId: string,
+  monthlyLimitCents: number | null
+): boolean {
+  if (monthlyLimitCents !== null && (!Number.isInteger(monthlyLimitCents) || monthlyLimitCents <= 0)) {
+    throw new RangeError('monthlyLimitCents must be a positive integer or null');
+  }
+  const res = handle.db
+    .update(categories)
+    .set({ monthlyLimitCents })
     .where(and(eq(categories.id, categoryId), eq(categories.ownerId, ownerId)))
     .run();
 

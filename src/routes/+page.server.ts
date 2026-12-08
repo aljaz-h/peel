@@ -3,6 +3,7 @@ import { addDays, diffDays, todayInTimezone } from '#lib/domain/dates';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { userSettings } from '#lib/server/db/schema';
 import { getOwnerFinancialOverview } from '#lib/server/queries/forecast';
+import { getCategoryLimitsForMonth } from '#lib/server/queries/planning';
 import { listEnrichedRecurringRules, listOccurrencesInRange } from '#lib/server/queries/recurring';
 import { getMonthSummary } from '#lib/server/queries/transactions';
 import type { Actions, PageServerLoad } from './$types';
@@ -72,6 +73,11 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     .where(eq(userSettings.ownerId, ownerId))
     .get();
 
+  // Category limits: quiet until >= 80% so Home stays calm
+  const activeLimitAlerts = getCategoryLimitsForMonth(handle, ownerId, currentMonth).filter(
+    (l) => l.status !== 'quiet'
+  );
+
   return {
     today,
     currentMonth,
@@ -79,6 +85,8 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     summary,
     safeToSpend: overview.safeToSpend,
     forecast: overview.forecast,
+    lowPoint: overview.lowPoint,
+    activeLimitAlerts,
     topGoals: overview.goals.slice(0, 3),
     comingUp,
     remindBeforeBills: settingsRow?.notifyBillReminders ?? true

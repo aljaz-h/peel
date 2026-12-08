@@ -2,7 +2,7 @@
   interface Props {
     value: number;
     max?: number;
-    tone?: 'lime' | 'sky';
+    tone?: 'lime' | 'sky' | 'coral';
     label: string;
   }
 
@@ -43,5 +43,9 @@
 
   .progress__fill--sky {
     background-color: var(--sky);
+  }
+
+  .progress__fill--coral {
+    background-color: var(--coral);
   }
 </style>

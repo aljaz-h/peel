@@ -83,6 +83,9 @@ export const userSettings = sqliteTable('user_settings', {
     .notNull()
     .default(false),
   autoBackupRetention: integer('auto_backup_retention').notNull().default(14),
+  // Batch 2 planning
+  comfortCents: integer('comfort_cents').notNull().default(5000),
+  lowPointDismissedKey: text('low_point_dismissed_key'),
   updatedAt: integer('updated_at').notNull()
 });
 
@@ -119,6 +122,7 @@ export const categories = sqliteTable(
       .notNull()
       .default('expense'),
     icon: text('icon'),
+    monthlyLimitCents: integer('monthly_limit_cents'),
     sortOrder: integer('sort_order').notNull().default(0),
     archivedAt: integer('archived_at'),
     createdAt: integer('created_at').notNull()
@@ -156,6 +160,8 @@ export const recurringRules = sqliteTable(
     cancelByDate: text('cancel_by_date'),
     remindDaysBefore: integer('remind_days_before'),
     autoPost: integer('auto_post', { mode: 'boolean' }).notNull().default(false),
+    cushionEnabled: integer('cushion_enabled', { mode: 'boolean' }).notNull().default(false),
+    cushionStartedOn: text('cushion_started_on'),
     notes: text('notes'),
     deletedAt: integer('deleted_at'),
     createdAt: integer('created_at').notNull(),
@@ -371,6 +377,21 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   userAgent: text('user_agent'),
   createdAt: integer('created_at').notNull()
 });
+
+export const dismissedSubscriptionSuggestions = sqliteTable(
+  'dismissed_subscription_suggestions',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    normalizedName: text('normalized_name').notNull(),
+    dismissedAt: integer('dismissed_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('idx_dismissed_sub_owner_name').on(table.ownerId, table.normalizedName)
+  ]
+);
 
 export const notificationLog = sqliteTable(
   'notification_log',

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
+import { computeRuleBillCushion, type BillCushionItem } from '#lib/domain/bill-cushion';
 import { addDays, isValidIsoDate, todayInTimezone } from '#lib/domain/dates';
 import { assertIntegerCents } from '#lib/domain/money';
 import {
@@ -32,6 +33,8 @@ export interface EnrichedRecurringRule extends RecurringRuleSpec {
   categoryName: string | null;
   notes: string | null;
   nextOccurrence: RecurringOccurrence | null;
+  cushion: BillCushionItem | null;
+  cushionPreviewIfEnabled: BillCushionItem | null;
   latestPriceIncrease: {
     id: string;
     oldAmountCents: number;
@@ -112,6 +115,8 @@ export function listRecurringRuleSpecs(
       cancelByDate: recurringRules.cancelByDate,
       remindDaysBefore: recurringRules.remindDaysBefore,
       autoPost: recurringRules.autoPost,
+      cushionEnabled: recurringRules.cushionEnabled,
+      cushionStartedOn: recurringRules.cushionStartedOn,
       accountId: recurringRules.accountId,
       categoryId: recurringRules.categoryId
     })
@@ -144,6 +149,8 @@ export function listEnrichedRecurringRules(
          r.cancel_by_date AS cancelByDate,
          r.remind_days_before AS remindDaysBefore,
          r.auto_post AS autoPost,
+         r.cushion_enabled AS cushionEnabled,
+         r.cushion_started_on AS cushionStartedOn,
          r.account_id AS accountId,
          a.name AS accountName,
          r.category_id AS categoryId,
@@ -156,14 +163,31 @@ export function listEnrichedRecurringRules(
        ORDER BY r.created_at ASC`
     )
     .all(ownerId) as Array<
-    Omit<EnrichedRecurringRule, 'isMainPayday' | 'autoPost' | 'nextOccurrence' | 'latestPriceIncrease'> & {
+    Omit<
+      EnrichedRecurringRule,
+      | 'isMainPayday'
+      | 'autoPost'
+      | 'cushionEnabled'
+      | 'nextOccurrence'
+      | 'cushion'
+      | 'cushionPreviewIfEnabled'
+      | 'latestPriceIncrease'
+    > & {
       isMainPayday: number;
       autoPost: number;
+      cushionEnabled: number;
     }
   >;
 
   const overrides = listOverrides(handle, ownerId);
   const paidMap = getPaidOccurrenceMap(handle, ownerId);
+  const allSpecs: RecurringRuleSpec[] = rows.map((r) => ({
+    ...r,
+    isMainPayday: Boolean(r.isMainPayday),
+    autoPost: Boolean(r.autoPost),
+    cushionEnabled: Boolean(r.cushionEnabled)
+  }));
+  const payday = resolvePaydayWindow(allSpecs, today, overrides);
 
   const unackIncreases = handle.db
     .select()
@@ -193,21 +217,44 @@ export function listEnrichedRecurringRules(
   }
 
   return rows
-    .map((r) => {
-      const spec: RecurringRuleSpec = {
-        ...r,
-        isMainPayday: Boolean(r.isMainPayday),
-        autoPost: Boolean(r.autoPost)
-      };
+    .map((r, idx) => {
+      const spec = allSpecs[idx]!;
       const lookback = addDays(today, -30);
       const nextFrom = spec.trackFromDate < lookback ? spec.trackFromDate : lookback;
       const nextOccurrence = getNextOccurrence(spec, nextFrom, overrides, paidMap, today);
+      const isCushionEligible =
+        spec.kind !== 'income' && (spec.frequency === 'quarterly' || spec.frequency === 'yearly');
+      const cushion =
+        isCushionEligible && spec.cushionEnabled
+          ? computeRuleBillCushion({
+              rule: spec,
+              today,
+              payday,
+              allRules: allSpecs,
+              overrides,
+              paidMap
+            })
+          : null;
+      const cushionPreviewIfEnabled =
+        isCushionEligible && !spec.cushionEnabled
+          ? computeRuleBillCushion({
+              rule: spec,
+              today,
+              payday,
+              allRules: allSpecs,
+              overrides,
+              paidMap,
+              previewStartedOn: today
+            })
+          : null;
       return {
         ...spec,
         accountName: r.accountName,
         categoryName: r.categoryName,
         notes: r.notes,
         nextOccurrence,
+        cushion,
+        cushionPreviewIfEnabled,
         latestPriceIncrease: increaseByRule.get(r.id) ?? null
       };
     })

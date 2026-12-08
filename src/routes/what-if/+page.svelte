@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { page } from '$app/state';
   import { APP_NAME, getCurrencyOption } from '#lib/config';
   import {
     Button,
@@ -12,6 +13,7 @@
   } from '#lib/components/ui';
   import { formatCents, parseMoneyToCents } from '#lib/domain/money';
   import { simulateWhatIf } from '#lib/domain/what-if';
+  import { affordabilityModal } from '#lib/stores/affordability.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
   import type { ActionData, PageData } from './$types';
 
@@ -42,6 +44,11 @@
   $effect(() => {
     if (!selectedGoalId && data.goals[0]) selectedGoalId = data.goals[0].id;
     if (!selectedSubId && data.activeSubs[0]) selectedSubId = data.activeSubs[0].id;
+    const urlPrice = page.url.searchParams.get('price');
+    if (urlPrice && !buyPrice) {
+      buyPrice = urlPrice;
+      mode = 'buy';
+    }
   });
 
   const currency = $derived(getCurrencyOption(preferences.currencyCode));
@@ -132,7 +139,12 @@
 <div class="whatif-page">
   <div class="page-head">
     <h1>What if…</h1>
-    <Button variant="secondary" onclick={resetAll}>Reset</Button>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <Button variant="primary" onclick={() => affordabilityModal.openModal()}>
+        Can I afford it?
+      </Button>
+      <Button variant="secondary" onclick={resetAll}>Reset</Button>
+    </div>
   </div>
 
   <div class="whatif-grid">

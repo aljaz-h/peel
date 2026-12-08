@@ -128,7 +128,7 @@
   }
 
   :global(.peel-select-content) {
-    z-index: 90;
+    z-index: 150;
     min-width: var(--bits-select-anchor-width);
     max-height: 300px;
     overflow-y: auto;

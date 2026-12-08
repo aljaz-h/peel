@@ -40,7 +40,8 @@ const allowedCurrencies = new Set(SUPPORTED_CURRENCIES.map((c) => c.code));
 const LooksSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']),
   currencyCode: z.string().refine((code) => allowedCurrencies.has(code), 'Invalid currency.'),
-  blurAmounts: z.boolean()
+  blurAmounts: z.boolean(),
+  comfortCushion: z.string().optional()
 });
 
 const PasswordSchema = z.object({
@@ -118,6 +119,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     allCategories: listCategories(handle, ownerId, true),
     trashCount: listTrash(handle, ownerId, 200).length,
     payday,
+    comfortCents: settingsRow?.comfortCents ?? 5000,
     notifications: {
       remindBeforeDays: settingsRow?.remindBeforeDays ?? 2,
       notifyBillReminders: settingsRow?.notifyBillReminders ?? true,
@@ -151,11 +153,24 @@ export const actions: Actions = {
     const parsed = LooksSchema.safeParse({
       theme: String(formData.get('theme') ?? 'dark'),
       currencyCode: String(formData.get('currencyCode') ?? 'EUR'),
-      blurAmounts: formData.get('blurAmounts') === 'true'
+      blurAmounts: formData.get('blurAmounts') === 'true',
+      comfortCushion: formData.has('comfortCushion')
+        ? String(formData.get('comfortCushion') ?? '')
+        : undefined
     });
 
     if (!parsed.success) {
       return fail(400, { looksError: 'Please check your settings.' });
+    }
+
+    let comfortCentsUpdate: { comfortCents?: number } = {};
+    if (parsed.data.comfortCushion !== undefined) {
+      const raw = parsed.data.comfortCushion.trim();
+      const cents = raw === '' ? 0 : parseMoneyToCents(raw);
+      if (cents === null || cents < 0) {
+        return fail(400, { looksError: 'Enter a valid comfort cushion (0 or greater).' });
+      }
+      comfortCentsUpdate = { comfortCents: cents };
     }
 
     const currency = getCurrencyOption(parsed.data.currencyCode);
@@ -166,6 +181,7 @@ export const actions: Actions = {
         currencyCode: currency.code,
         locale: currency.locale,
         blurAmounts: parsed.data.blurAmounts,
+        ...comfortCentsUpdate,
         updatedAt: Date.now()
       })
       .where(eq(userSettings.ownerId, ownerId))

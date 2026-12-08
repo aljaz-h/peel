@@ -112,6 +112,40 @@
       {/if}
     </div>
 
+    {#if breakdown.billCushionsCents > 0}
+      <div class="bd-section">
+        <div class="bd-row bd-row--head">
+          <span>Yearly & quarterly bill cushions</span>
+          <strong class="tabular-nums">
+            <MoneyAmount
+              cents={-breakdown.billCushionsCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              showSign
+              blurred={preferences.blurAmounts}
+            />
+          </strong>
+        </div>
+        {#each breakdown.billCushions as c (c.ruleId)}
+          <div class="bd-subrow">
+            <span>
+              {c.ruleName}
+              <span class="muted">
+                · due {formatShortDate(c.nextDueDate, preferences.locale)}
+              </span>
+            </span>
+            <MoneyAmount
+              cents={-c.reservedNowCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              showSign
+              blurred={preferences.blurAmounts}
+            />
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     <div class="bd-section">
       <div class="bd-row bd-row--head">
         <span>Planned goal contributions</span>

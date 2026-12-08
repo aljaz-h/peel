@@ -7,6 +7,7 @@ import type { DatabaseHandle } from '../db';
 import {
   accounts,
   categories,
+  dismissedSubscriptionSuggestions,
   favorites,
   goalContributions,
   goals,
@@ -32,7 +33,9 @@ const BackupSettingsSchema = z.object({
   notifyEmailBackup: z.boolean().optional(),
   notifyWeeklySummary: z.boolean().optional(),
   autoBackupEnabled: z.boolean().optional(),
-  autoBackupRetention: z.number().int().min(1).max(365).optional()
+  autoBackupRetention: z.number().int().min(1).max(365).optional(),
+  comfortCents: z.number().int().min(0).optional(),
+  lowPointDismissedKey: z.string().nullable().optional()
 });
 
 const BackupAccountSchema = z.object({
@@ -52,6 +55,7 @@ const BackupCategorySchema = z.object({
   name: z.string().min(1).max(100),
   kind: z.enum(['expense', 'income']),
   icon: z.string().nullable(),
+  monthlyLimitCents: z.number().int().positive().nullable().optional(),
   sortOrder: z.number().int(),
   archivedAt: z.number().int().nullable(),
   createdAt: z.number().int()
@@ -74,6 +78,8 @@ const BackupRecurringRuleSchema = z.object({
   cancelByDate: z.string().refine(isValidIsoDate).nullable(),
   remindDaysBefore: z.number().int().nullable(),
   autoPost: z.boolean(),
+  cushionEnabled: z.boolean().optional(),
+  cushionStartedOn: z.string().refine(isValidIsoDate).nullable().optional(),
   notes: z.string().nullable(),
   deletedAt: z.number().int().nullable(),
   createdAt: z.number().int(),
@@ -167,6 +173,12 @@ const BackupGoalContributionSchema = z.object({
   createdAt: z.number().int()
 });
 
+const BackupDismissedSubSchema = z.object({
+  id: z.string().min(1).max(128),
+  normalizedName: z.string().min(1).max(200),
+  dismissedAt: z.number().int()
+});
+
 export const PeelBackupSchema = z.object({
   format: z.enum(['peel-backup-v1', 'peel-backup-v2']),
   exportedAt: z.string(),
@@ -179,7 +191,8 @@ export const PeelBackupSchema = z.object({
   recurringOccurrenceOverrides: z.array(BackupOverrideSchema).optional(),
   goals: z.array(BackupGoalSchema).optional(),
   goalContributions: z.array(BackupGoalContributionSchema).optional(),
-  favorites: z.array(BackupFavoriteSchema).optional()
+  favorites: z.array(BackupFavoriteSchema).optional(),
+  dismissedSubscriptionSuggestions: z.array(BackupDismissedSubSchema).optional()
 });
 
 export type PeelBackupPayload = z.infer<typeof PeelBackupSchema>;
@@ -215,6 +228,7 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       name: categories.name,
       kind: categories.kind,
       icon: categories.icon,
+      monthlyLimitCents: categories.monthlyLimitCents,
       sortOrder: categories.sortOrder,
       archivedAt: categories.archivedAt,
       createdAt: categories.createdAt
@@ -241,6 +255,8 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       cancelByDate: recurringRules.cancelByDate,
       remindDaysBefore: recurringRules.remindDaysBefore,
       autoPost: recurringRules.autoPost,
+      cushionEnabled: recurringRules.cushionEnabled,
+      cushionStartedOn: recurringRules.cushionStartedOn,
       notes: recurringRules.notes,
       deletedAt: recurringRules.deletedAt,
       createdAt: recurringRules.createdAt,
@@ -352,6 +368,16 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(favorites.ownerId, ownerId))
     .all();
 
+  const ownerDismissedSubs = handle.db
+    .select({
+      id: dismissedSubscriptionSuggestions.id,
+      normalizedName: dismissedSubscriptionSuggestions.normalizedName,
+      dismissedAt: dismissedSubscriptionSuggestions.dismissedAt
+    })
+    .from(dismissedSubscriptionSuggestions)
+    .where(eq(dismissedSubscriptionSuggestions.ownerId, ownerId))
+    .all();
+
   return {
     format: 'peel-backup-v2',
     exportedAt: new Date().toISOString(),
@@ -368,7 +394,9 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       notifyEmailBackup: settingsRow?.notifyEmailBackup ?? false,
       notifyWeeklySummary: settingsRow?.notifyWeeklySummary ?? false,
       autoBackupEnabled: settingsRow?.autoBackupEnabled ?? false,
-      autoBackupRetention: settingsRow?.autoBackupRetention ?? 14
+      autoBackupRetention: settingsRow?.autoBackupRetention ?? 14,
+      comfortCents: settingsRow?.comfortCents ?? 5000,
+      lowPointDismissedKey: settingsRow?.lowPointDismissedKey ?? null
     },
     accounts: ownerAccounts,
     categories: ownerCategories,
@@ -378,7 +406,8 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     transactions: ownerTransactions,
     goals: ownerGoals,
     goalContributions: ownerGoalContribs,
-    favorites: ownerFavorites
+    favorites: ownerFavorites,
+    dismissedSubscriptionSuggestions: ownerDismissedSubs
   };
 }
 
@@ -400,6 +429,7 @@ export function restoreOwnerBackup(
   const goalsList = parsed.goals ?? [];
   const contribsList = parsed.goalContributions ?? [];
   const favoritesList = parsed.favorites ?? [];
+  const dismissedSubsList = parsed.dismissedSubscriptionSuggestions ?? [];
 
   // Verify foreign key references inside the backup payload before mutating anything
   const accountIds = new Set(parsed.accounts.map((a) => a.id));
@@ -481,6 +511,10 @@ export function restoreOwnerBackup(
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
     handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();
     handle.db
+      .delete(dismissedSubscriptionSuggestions)
+      .where(eq(dismissedSubscriptionSuggestions.ownerId, ownerId))
+      .run();
+    handle.db
       .delete(recurringOccurrenceOverrides)
       .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))
       .run();
@@ -523,6 +557,12 @@ export function restoreOwnerBackup(
         ...(parsed.settings.autoBackupRetention !== undefined
           ? { autoBackupRetention: parsed.settings.autoBackupRetention }
           : {}),
+        ...(parsed.settings.comfortCents !== undefined
+          ? { comfortCents: parsed.settings.comfortCents }
+          : {}),
+        ...(parsed.settings.lowPointDismissedKey !== undefined
+          ? { lowPointDismissedKey: parsed.settings.lowPointDismissedKey }
+          : {}),
         updatedAt: Date.now()
       })
       .where(eq(userSettings.ownerId, ownerId))
@@ -557,6 +597,7 @@ export function restoreOwnerBackup(
           name: c.name,
           kind: c.kind,
           icon: c.icon,
+          monthlyLimitCents: c.monthlyLimitCents ?? null,
           sortOrder: c.sortOrder,
           archivedAt: c.archivedAt,
           createdAt: c.createdAt
@@ -588,6 +629,8 @@ export function restoreOwnerBackup(
           cancelByDate: r.cancelByDate,
           remindDaysBefore: r.remindDaysBefore,
           autoPost: r.autoPost,
+          cushionEnabled: r.cushionEnabled ?? false,
+          cushionStartedOn: r.cushionStartedOn ?? null,
           notes: r.notes,
           deletedAt: r.deletedAt,
           createdAt: r.createdAt,
@@ -723,6 +766,18 @@ export function restoreOwnerBackup(
         })
         .run();
     }
+
+    for (const ds of dismissedSubsList) {
+      handle.db
+        .insert(dismissedSubscriptionSuggestions)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          normalizedName: ds.normalizedName.trim().toLowerCase(),
+          dismissedAt: ds.dismissedAt
+        })
+        .run();
+    }
   });
 
   runRestore();
@@ -742,6 +797,10 @@ export function deleteAllOwnerData(handle: DatabaseHandle, ownerId: string): voi
     handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
     handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();
+    handle.db
+      .delete(dismissedSubscriptionSuggestions)
+      .where(eq(dismissedSubscriptionSuggestions.ownerId, ownerId))
+      .run();
     handle.db
       .delete(recurringOccurrenceOverrides)
       .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))

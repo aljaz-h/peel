@@ -15,6 +15,7 @@
   import { parseQuickEntry } from '#lib/domain/quick-entry';
   import { enqueueOfflineTransaction } from '#lib/offline/queue';
   import type { FavoriteRecord } from '#lib/server/queries/favorites';
+  import { affordabilityModal } from '#lib/stores/affordability.svelte';
   import { balanceCheckModal } from '#lib/stores/balance-check.svelte';
   import { commandBar } from '#lib/stores/command-bar.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -281,6 +282,11 @@
         case 'navigate': {
           commandBar.close();
           await goto(item.href);
+          break;
+        }
+        case 'afford': {
+          commandBar.close();
+          affordabilityModal.openModal(item.priceCents);
           break;
         }
         case 'action': {
