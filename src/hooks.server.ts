@@ -100,10 +100,10 @@ export const handle: Handle = async ({ event, resolve }) => {
         .replace('%peel.themeColor%', themeColor)
   });
 
-  // Security headers
+  // Security headers (same-origin avoids stripping Origin on non-JS POST forms while leaking nothing cross-origin)
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.headers.set('Referrer-Policy', 'same-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
   return response;

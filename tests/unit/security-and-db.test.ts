@@ -10,7 +10,8 @@ import {
 } from '#lib/server/auth/session';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto';
 import { createDatabase } from '#lib/server/db';
-import { accounts, transactions, users, userSettings } from '#lib/server/db/schema';
+import { accounts, categories, transactions, users, userSettings } from '#lib/server/db/schema';
+import { createInitialOwner } from '#lib/server/setup';
 
 describe('database schema, constraints, FTS5, crypto, and auth', () => {
   it('applies versioned migrations, enforces CHECK constraints, and scopes FTS5 search by owner', () => {
@@ -206,5 +207,32 @@ describe('database schema, constraints, FTS5, crypto, and auth', () => {
     );
 
     sqlite.close();
+  });
+
+  it('creates initial owner once with seeded accounts/categories and rejects duplicate setup', async () => {
+    const handle = createDatabase(':memory:');
+    const created = await createInitialOwner(handle, {
+      username: 'owner',
+      password: 'strong-initial-password',
+      currencyCode: 'EUR',
+      timezone: 'Europe/Berlin'
+    });
+    expect(created.username).toBe('owner');
+
+    const seededAccounts = handle.db.select().from(accounts).all();
+    const seededCategories = handle.db.select().from(categories).all();
+    expect(seededAccounts.map((a) => a.name)).toEqual(['Bank', 'Card', 'Cash']);
+    expect(seededCategories.length).toBeGreaterThanOrEqual(6);
+
+    await expect(
+      createInitialOwner(handle, {
+        username: 'second',
+        password: 'another-strong-password',
+        currencyCode: 'USD',
+        timezone: 'UTC'
+      })
+    ).rejects.toThrow('ALREADY_INITIALIZED');
+
+    handle.sqlite.close();
   });
 });

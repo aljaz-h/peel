@@ -1,18 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
-
-const DB_PATH = path.resolve(process.cwd(), 'data/e2e-test.db');
-
-// Ensure a clean DB file before the sequential Phase 1A journey
-test.beforeAll(() => {
-  for (const suffix of ['', '-wal', '-shm']) {
-    const target = `${DB_PATH}${suffix}`;
-    if (fs.existsSync(target)) {
-      fs.rmSync(target, { force: true });
-    }
-  }
-});
 
 test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
   test('redirects fresh install to /setup, enforces zero third-party requests, and creates owner', async ({
@@ -34,7 +20,7 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     await expect(page.getByLabel(/payday/i)).toHaveCount(0);
 
     // Brand logo uses exact asset on lime panel
-    await expect(page.locator('img[src="/logo-on-light.svg"]')).toBeVisible();
+    await expect(page.locator('.brand-panel img[src="/logo-on-light.svg"]')).toBeVisible();
 
     await page.getByLabel(/^Username/i).fill('alex');
     await page.getByLabel(/^Password/i).fill('peel-initial-pass-123');
@@ -43,7 +29,7 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
 
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { name: /Welcome to Peel/i })).toBeVisible();
-    await expect(page.locator('header img[src="/logo-on-dark.svg"]')).toBeVisible();
+    await expect(page.locator('.desktop-header img[src="/logo-on-dark.svg"]')).toBeVisible();
 
     expect(externalRequests).toEqual([]);
   });

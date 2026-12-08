@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enhance } from '$app/forms';
   import { page } from '$app/state';
   import DotsThreeOutline from 'phosphor-svelte/lib/DotsThreeOutline';
   import Eye from 'phosphor-svelte/lib/Eye';
@@ -178,7 +179,7 @@
 
     <div class="more-divider"></div>
 
-    <form method="POST" action="/settings?/logout">
+    <form method="POST" action="/settings?/logout" use:enhance>
       <button type="submit" class="more-link more-link--danger">
         <SignOut size={20} weight="bold" aria-hidden="true" />
         <span>Log out</span>

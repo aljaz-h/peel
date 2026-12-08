@@ -164,7 +164,7 @@
 
       <div class="divider"></div>
 
-      <form method="POST" action="?/logout">
+      <form method="POST" action="?/logout" use:enhance>
         <Button type="submit" variant="outline">Log out</Button>
       </form>
     </section>
