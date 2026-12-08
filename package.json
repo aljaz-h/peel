@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#lib/*": "./src/lib/*"
+    "#lib/*": [
+      "./src/lib/*",
+      "./src/lib/*.ts",
+      "./src/lib/*.svelte",
+      "./src/lib/*/index.ts"
+    ]
   },
   "scripts": {
     "dev": "vite dev",

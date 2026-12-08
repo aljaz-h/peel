@@ -1,9 +1,11 @@
-<script lang="ts" generics="T extends string">
+<script module lang="ts">
   export interface SegmentOption<V extends string> {
     value: V;
     label: string;
   }
+</script>
 
+<script lang="ts" generics="T extends string">
   interface Props {
     name?: string;
     ariaLabel: string;

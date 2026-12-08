@@ -112,7 +112,7 @@ textarea {
 }
 
 /* Sonner toast styling matching Peel Style Guide */
-:global([data-sonner-toast].peel-toast) {
+[data-sonner-toast].peel-toast {
   background: var(--toast-bg) !important;
   color: var(--toast-text) !important;
   border: 1px solid var(--border-subtle) !important;
@@ -124,7 +124,7 @@ textarea {
   box-shadow: none !important;
 }
 
-:global([data-sonner-toast].peel-toast [data-button]) {
+[data-sonner-toast].peel-toast [data-button] {
   background: var(--toast-btn-bg) !important;
   color: var(--toast-btn-text) !important;
   border-radius: var(--radius-pill) !important;

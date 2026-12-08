@@ -1,13 +1,13 @@
-import { Algorithm, hash, verify } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
 import { MIN_PASSWORD_LENGTH } from '#lib/config';
 
-// OWASP-aligned Argon2id parameters
+// OWASP-aligned Argon2id parameters (Algorithm.Argon2id = 2)
 const ARGON2_OPTIONS = {
-  algorithm: Algorithm.Argon2id,
+  algorithm: 2 as const,
   memoryCost: 19456, // 19 MiB
   timeCost: 2,
   parallelism: 1
-} as const;
+};
 
 export function validatePasswordStrength(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {

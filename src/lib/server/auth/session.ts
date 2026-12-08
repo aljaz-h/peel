@@ -121,9 +121,10 @@ export function validateSessionToken(
   const ttl = row.persistent ? SESSION_PERSISTENT_MS : SESSION_SHORT_MS;
   let renewedExpiresAt: number | null = null;
   if (row.expiresAt - now < ttl / 2) {
-    renewedExpiresAt = now + ttl;
+    const nextExpiresAt = now + ttl;
+    renewedExpiresAt = nextExpiresAt;
     db.update(sessions)
-      .set({ expiresAt: renewedExpiresAt })
+      .set({ expiresAt: nextExpiresAt })
       .where(eq(sessions.id, sessionId))
       .run();
   }
