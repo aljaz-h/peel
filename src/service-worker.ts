@@ -9,7 +9,19 @@ import { assets, immutable } from '$app/manifest';
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const STATIC_CACHE = `peel-static-${version}`;
 const PAGE_CACHE = `peel-pages-${version}`;
-const PRECACHE_URLS = [...immutable, ...assets];
+const PAGE_CACHE_PREFIX = 'peel-pages-';
+
+function toUrlPath(entry: string | { path: string }): string {
+  const raw = typeof entry === 'string' ? entry : entry.path;
+  return raw.startsWith('/') ? raw : `/${raw}`;
+}
+
+const PRECACHE_URLS = [...immutable, ...assets].map(toUrlPath);
+const PRECACHE_SET = new Set(PRECACHE_URLS);
+
+function isPublicAuthPath(pathname: string): boolean {
+  return pathname === '/login' || pathname === '/setup';
+}
 
 sw.addEventListener('install', (event) => {
   event.waitUntil(
@@ -35,6 +47,26 @@ sw.addEventListener('activate', (event) => {
   );
 });
 
+sw.addEventListener('message', (event) => {
+  const data = event.data as { type?: string } | undefined;
+  if (data?.type === 'CLEAR_USER_CACHES') {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter((key) => key.startsWith(PAGE_CACHE_PREFIX))
+              .map((key) => caches.delete(key))
+          )
+        )
+        .then(() => {
+          event.ports[0]?.postMessage({ cleared: true });
+        })
+    );
+  }
+});
+
 sw.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -42,31 +74,54 @@ sw.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== sw.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.endsWith('/__data.json')) return;
 
-  // Cache-first for immutable & static brand/font assets
-  if (PRECACHE_URLS.includes(url.pathname)) {
+  // Cache-first for immutable & static brand/font assets (never contains financial data)
+  if (PRECACHE_SET.has(url.pathname)) {
     event.respondWith(
-      caches.match(request).then((cached) => cached ?? fetch(request))
+      caches.open(STATIC_CACHE).then((cache) =>
+        cache.match(request).then((cached) => cached ?? fetch(request))
+      )
     );
     return;
   }
 
-  // Network-first with offline fallback cache for navigation / read views
+  // Network-first with offline fallback cache for authenticated navigation views
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          const finalUrl = response.url ? new URL(response.url) : url;
+          // If server redirected to /login or /setup, clear cached financial pages immediately
+          if (isPublicAuthPath(finalUrl.pathname)) {
+            void caches.delete(PAGE_CACHE);
+            return response;
+          }
+          if (response.ok && !isPublicAuthPath(url.pathname)) {
             const copy = response.clone();
             void caches.open(PAGE_CACHE).then((cache) => cache.put(request, copy));
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
+          // Never serve financial pages when navigating to /login or /setup, or after logout cleared PAGE_CACHE
+          if (isPublicAuthPath(url.pathname)) {
+            return new Response('Offline — log in when back online.', {
+              status: 503,
+              headers: { 'content-type': 'text/plain; charset=utf-8' }
+            });
+          }
+          const pageCache = await caches.open(PAGE_CACHE);
+          const cached = await pageCache.match(request);
           if (cached) return cached;
-          const fallback = await caches.match('/');
-          return fallback ?? new Response('Offline — Peel will sync when back online.', { status: 503 });
+          const fallback = await pageCache.match('/');
+          return (
+            fallback ??
+            new Response('Offline — sign in when connected to view your Peel data.', {
+              status: 503,
+              headers: { 'content-type': 'text/plain; charset=utf-8' }
+            })
+          );
         })
     );
   }

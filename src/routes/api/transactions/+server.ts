@@ -1,7 +1,9 @@
 import { json } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { isValidIsoDate } from '#lib/domain/dates';
 import { getDbHandle } from '#lib/server/db';
+import { transactions } from '#lib/server/db/schema';
 import { createRecurringRule } from '#lib/server/queries/recurring';
 import {
   createTransaction,
@@ -79,6 +81,20 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
   const handle = getDbHandle();
   try {
+    // Check idempotency BEFORE creating any side-effect recurring rule
+    if (parsed.data.clientId) {
+      const existing = handle.db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(
+          and(eq(transactions.ownerId, ownerId), eq(transactions.clientId, parsed.data.clientId))
+        )
+        .get();
+      if (existing) {
+        return json({ ok: true, id: existing.id, deduplicated: true }, { status: 200 });
+      }
+    }
+
     let recurringRuleId = parsed.data.recurringRuleId ?? null;
     let recurringDueDate = parsed.data.recurringDueDate ?? null;
 
@@ -100,7 +116,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
       recurringRuleId,
       recurringDueDate
     });
-    return json({ ok: true, id: result.id, deduplicated: result.deduplicated }, { status: 201 });
+    return json(
+      { ok: true, id: result.id, deduplicated: result.deduplicated },
+      { status: result.deduplicated ? 200 : 201 }
+    );
   } catch (err) {
     const code = err instanceof Error ? err.message : 'ERROR';
     if (code === 'ACCOUNT_NOT_FOUND' || code === 'CATEGORY_NOT_FOUND') {

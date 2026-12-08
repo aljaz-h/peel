@@ -9,7 +9,7 @@
   import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
   import AppShell from '#lib/components/layout/AppShell.svelte';
   import { ToastHost, showToast } from '#lib/components/ui';
-  import { flushOfflineQueue } from '#lib/offline/queue';
+  import { clearFinancialPageCaches, flushOfflineQueue } from '#lib/offline/queue';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
   import type { LayoutData } from './$types';
 
@@ -24,6 +24,33 @@
     preferences.hydrate(data.settings);
   });
 
+  async function syncOffline() {
+    if (!data.user) return;
+    const res = await flushOfflineQueue();
+    if (res.synced > 0) {
+      await invalidateAll();
+      showToast(`Synced ${res.synced} offline ${res.synced === 1 ? 'entry' : 'entries'}`);
+    }
+    if (res.authExpired && res.remaining > 0) {
+      await clearFinancialPageCaches();
+      window.location.replace('/login');
+      return;
+    }
+    if (res.retryableError && res.remaining > 0) {
+      showToast(
+        `${res.remaining} offline ${res.remaining === 1 ? 'entry' : 'entries'} waiting to sync — will retry automatically.`
+      );
+    }
+  }
+
+  // Trigger queue sync automatically right after logging in (handles expired-session re-login)
+  $effect(() => {
+    const userId = data.user?.id;
+    if (userId && typeof window !== 'undefined') {
+      void syncOffline();
+    }
+  });
+
   onMount(() => {
     function onStorage(event: StorageEvent) {
       if (event.key === 'peel_theme') {
@@ -34,21 +61,23 @@
       }
     }
 
-    async function syncOffline() {
-      if (!data.user) return;
-      const res = await flushOfflineQueue();
-      if (res.synced > 0) {
-        await invalidateAll();
-        showToast(`Synced ${res.synced} offline ${res.synced === 1 ? 'entry' : 'entries'}`);
+    function onOnline() {
+      void syncOffline();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        void syncOffline();
       }
     }
 
-    void syncOffline();
     window.addEventListener('storage', onStorage);
-    window.addEventListener('online', syncOffline);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('storage', onStorage);
-      window.removeEventListener('online', syncOffline);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   });
 </script>

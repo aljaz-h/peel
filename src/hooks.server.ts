@@ -109,5 +109,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   response.headers.set('Referrer-Policy', 'same-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
+  // Prevent browser HTTP disk cache from retaining authenticated financial pages or API responses after logout
+  if (event.locals.user && !isHealth) {
+    response.headers.set('Cache-Control', 'private, no-store');
+  }
+
   return response;
 };

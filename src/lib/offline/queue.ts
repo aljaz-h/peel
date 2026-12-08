@@ -1,5 +1,7 @@
 /**
- * IndexedDB offline queue for expenses entered without network connectivity.
+ * IndexedDB offline queue for expenses entered without network connectivity,
+ * plus safe cache-clearing helpers for logout.
+ *
  * Every queued entry carries a client-generated UUID (`clientId`) so retries
  * never create duplicates on the server.
  */
@@ -18,8 +20,17 @@ export interface QueuedTransactionPayload {
   queuedAt: number;
 }
 
+export interface FlushQueueResult {
+  synced: number;
+  remaining: number;
+  authExpired: boolean;
+  retryableError: boolean;
+  droppedInvalid: number;
+}
+
 const DB_NAME = 'peel-offline-v1';
 const STORE_NAME = 'tx_queue';
+const PAGE_CACHE_PREFIX = 'peel-pages-';
 
 function openQueueDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -66,6 +77,11 @@ export async function listOfflineTransactions(): Promise<QueuedTransactionPayloa
   }
 }
 
+export async function countOfflineTransactions(): Promise<number> {
+  const items = await listOfflineTransactions();
+  return items.length;
+}
+
 export async function removeOfflineTransaction(clientId: string): Promise<void> {
   const db = await openQueueDb();
   await new Promise<void>((resolve, reject) => {
@@ -77,14 +93,28 @@ export async function removeOfflineTransaction(clientId: string): Promise<void> 
   db.close();
 }
 
-export async function flushOfflineQueue(): Promise<{ synced: number; remaining: number }> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const items = await listOfflineTransactions();
-    return { synced: 0, remaining: items.length };
+let activeFlush: Promise<FlushQueueResult> | null = null;
+
+async function runFlushOnce(): Promise<FlushQueueResult> {
+  const items = await listOfflineTransactions();
+  if (items.length === 0) {
+    return { synced: 0, remaining: 0, authExpired: false, retryableError: false, droppedInvalid: 0 };
   }
 
-  const items = await listOfflineTransactions();
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      synced: 0,
+      remaining: items.length,
+      authExpired: false,
+      retryableError: false,
+      droppedInvalid: 0
+    };
+  }
+
   let synced = 0;
+  let droppedInvalid = 0;
+  let authExpired = false;
+  let retryableError = false;
 
   for (const item of items) {
     try {
@@ -93,16 +123,89 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(item)
       });
-      if (res.ok || res.status === 400) {
-        await removeOfflineTransaction(item.clientId);
-        if (res.ok) synced += 1;
+
+      // Expired or missing session -> NEVER delete queued items; stop and prompt re-login
+      if (res.status === 401 || res.status === 403 || (res.redirected && res.url.includes('/login'))) {
+        authExpired = true;
+        break;
       }
+
+      // Transient server/network error -> keep queued and retry later
+      if (res.status >= 500 || res.status === 429) {
+        retryableError = true;
+        break;
+      }
+
+      if (res.ok) {
+        await removeOfflineTransaction(item.clientId);
+        synced += 1;
+        continue;
+      }
+
+      // 400 validation error -> cannot succeed on retry
+      if (res.status === 400) {
+        await removeOfflineTransaction(item.clientId);
+        droppedInvalid += 1;
+        continue;
+      }
+
+      retryableError = true;
+      break;
     } catch {
-      // Still offline; stop and retry later
+      // Offline or dropped connection mid-flight -> keep queued; clientId guarantees idempotent retry
+      retryableError = true;
       break;
     }
   }
 
   const remaining = (await listOfflineTransactions()).length;
-  return { synced, remaining };
+  return { synced, remaining, authExpired, retryableError, droppedInvalid };
+}
+
+export function flushOfflineQueue(): Promise<FlushQueueResult> {
+  if (!activeFlush) {
+    activeFlush = runFlushOnce().finally(() => {
+      activeFlush = null;
+    });
+  }
+  return activeFlush;
+}
+
+/**
+ * Deletes all cached financial HTML pages from CacheStorage (and asks the active
+ * Service Worker to clear them too). Never touches IndexedDB so unsynced offline
+ * expenses are preserved safely until the user logs back in.
+ */
+export async function clearFinancialPageCaches(): Promise<void> {
+  try {
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith(PAGE_CACHE_PREFIX))
+          .map((key) => caches.delete(key))
+      );
+    }
+  } catch {
+    // Ignore CacheStorage errors in restricted contexts
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const controller = navigator.serviceWorker.controller;
+      if (controller) {
+        await new Promise<void>((resolve) => {
+          const channel = new MessageChannel();
+          const timer = setTimeout(resolve, 600);
+          channel.port1.onmessage = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          controller.postMessage({ type: 'CLEAR_USER_CACHES' }, [channel.port2]);
+        });
+      }
+    }
+  } catch {
+    // Ignore SW messaging failures
+  }
 }

@@ -43,7 +43,9 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
 
     // 3. Open modal again: verify "Lunch" history suggestion appears, and add formula-test entry "=1+1"
     await page.getByRole('button', { name: /Add expense/i }).click();
-    await expect(page.getByRole('dialog').getByRole('button', { name: /Lunch/i })).toBeVisible();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: /^Lunch\s/i })
+    ).toBeVisible();
     await page.getByRole('dialog').getByLabel(/^Amount/i).fill('9.00');
     await page.getByRole('dialog').getByLabel(/^Name/i).fill('=1+1');
     await page.getByRole('dialog').getByRole('button', { name: /^Save$/i }).click();
@@ -62,27 +64,30 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
     // 5. Navigate to Money, verify KPIs, search, delete + Undo, then delete + Trash restore
     await page.goto('/money');
     await expect(page.getByRole('heading', { name: /Money in, money out/i })).toBeVisible();
-    await expect(page.getByRole('row', { name: /Lunch/i })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Lunch.*12\.50/i })).toBeVisible();
     await expect(page.getByRole('row', { name: /Paycheck/i })).toBeVisible();
 
     // Search via FTS5
     await page.getByLabel(/^Search$/i).fill('lunch');
-    await expect(page.getByRole('row', { name: /Lunch/i })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Lunch.*12\.50/i })).toBeVisible();
     await expect(page.getByRole('row', { name: /Paycheck/i })).toHaveCount(0);
     await page.getByLabel(/^Search$/i).fill('');
     await expect(page.getByRole('row', { name: /Paycheck/i })).toBeVisible();
 
     // Delete Lunch -> click Undo toast
-    await page.getByRole('button', { name: 'Delete Lunch' }).click();
+    await page.getByRole('button', { name: 'Delete Lunch', exact: true }).click();
     await expect(page.getByText('Moved to Trash')).toBeVisible();
     await page.getByRole('button', { name: /^Undo$/i }).click();
-    await expect(page.getByRole('row', { name: /Lunch/i })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Lunch.*12\.50/i })).toBeVisible();
 
     // Delete again and restore from /trash
-    await page.getByRole('button', { name: 'Delete Lunch' }).click();
+    await page.getByRole('button', { name: 'Delete Lunch', exact: true }).click();
     await page.goto('/trash');
-    await expect(page.getByRole('row', { name: /Lunch/i })).toBeVisible();
-    await page.getByRole('row', { name: /Lunch/i }).getByRole('button', { name: /Restore/i }).click();
+    await expect(page.getByRole('row', { name: /Lunch.*12\.50/i })).toBeVisible();
+    await page
+      .getByRole('row', { name: /Lunch.*12\.50/i })
+      .getByRole('button', { name: /Restore/i })
+      .click();
     await expect(page.getByText('Trash is empty')).toBeVisible();
   });
 
@@ -160,7 +165,7 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
 
     // Verify restored data appears on Money
     await page.goto('/money');
-    await expect(page.getByRole('row', { name: /Lunch/i })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Lunch.*12\.50/i })).toBeVisible();
     await expect(page.getByRole('row', { name: /Paycheck/i })).toBeVisible();
   });
 });

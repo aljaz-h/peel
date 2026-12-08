@@ -1,7 +1,9 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { onMount } from 'svelte';
   import { APP_NAME } from '#lib/config';
   import { BrandLogo, Button, Field, Switch } from '#lib/components/ui';
+  import { clearFinancialPageCaches, countOfflineTransactions } from '#lib/offline/queue';
   import type { ActionData } from './$types';
 
   interface Props {
@@ -14,10 +16,19 @@
   let password = $state('');
   let remember = $state(false);
   let submitting = $state(false);
+  let pendingOfflineCount = $state(0);
 
   $effect(() => {
     if (form?.username) username = form.username;
     if (typeof form?.remember === 'boolean') remember = form.remember;
+  });
+
+  onMount(() => {
+    // Defensively purge any cached financial HTML pages on the login screen (never touches IndexedDB)
+    void clearFinancialPageCaches();
+    void countOfflineTransactions().then((n) => {
+      pendingOfflineCount = n;
+    });
   });
 </script>
 
@@ -45,6 +56,12 @@
       </div>
 
       <h1>Hey, welcome back</h1>
+
+      {#if pendingOfflineCount > 0}
+        <p class="banner-info" role="status">
+          {`${pendingOfflineCount} unsynced offline ${pendingOfflineCount === 1 ? 'entry is' : 'entries are'} saved on this device and will sync as soon as you log in.`}
+        </p>
+      {/if}
 
       {#if form?.formError}
         <p class="banner-error" role="alert">{form.formError}</p>
@@ -164,6 +181,16 @@
 
   .remember-row {
     margin-top: 8px;
+  }
+
+  .banner-info {
+    padding: 12px 16px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 
   .banner-error {

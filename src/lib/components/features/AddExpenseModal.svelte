@@ -257,15 +257,25 @@
         repeatMonthly: txType !== 'transfer' ? repeatMonthly : false
       };
 
-      let res: Response;
+      let res: Response | null = null;
+      let shouldQueueReason: 'offline' | 'expired' | 'server' | null = null;
       try {
         res = await fetch('/api/transactions', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res.status === 401 || res.status === 403 || (res.redirected && res.url.includes('/login'))) {
+          shouldQueueReason = 'expired';
+        } else if (res.status >= 500 || res.status === 429) {
+          shouldQueueReason = 'server';
+        }
       } catch {
-        // Offline fallback: queue in IndexedDB with clientId so retry never duplicates
+        shouldQueueReason = 'offline';
+      }
+
+      if (shouldQueueReason) {
+        // Offline / expired session / transient server error: queue in IndexedDB with clientId so retry never loses or duplicates
         await enqueueOfflineTransaction({
           clientId,
           type: payload.type,
@@ -287,16 +297,22 @@
         } else {
           quickAddModal.close();
         }
-        showToast('Saved offline — will sync automatically');
+        showToast(
+          shouldQueueReason === 'expired'
+            ? 'Session expired — saved locally. Log in to sync.'
+            : shouldQueueReason === 'server'
+              ? 'Server busy — saved locally and will retry automatically.'
+              : 'Saved offline — will sync automatically'
+        );
         return;
       }
 
-      const data = (await res.json().catch(() => null)) as {
+      const data = (await res!.json().catch(() => null)) as {
         id?: string;
         error?: string;
       } | null;
 
-      if (!res.ok || !data?.id) {
+      if (!res!.ok || !data?.id) {
         errorMsg = data?.error ?? 'Could not save entry.';
         return;
       }
