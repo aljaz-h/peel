@@ -129,7 +129,7 @@ describe('Final verification: direct Batch-2 -> Batch-5 upgrade and all-features
         .filter((f) => f.includes('pre-migration'));
       const ftsHit = listTransactionsPage(upgraded, 'u-b2', { q: 'Groceries' }).items.length;
 
-      expect(afterMig).toBe(8);
+      expect(afterMig).toBe(9);
       expect(afterBal).toBe(beforeBal);
       expect(afterTx).toBe(beforeTx);
       expect(preBackups.length).toBeGreaterThanOrEqual(1);

@@ -30,6 +30,7 @@
     "@fontsource/bricolage-grotesque": "^5.3.1",
     "@fontsource/figtree": "^5.3.1",
     "@internationalized/date": "^3.12.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@node-rs/argon2": "^2.2.2",
     "@number-flow/svelte": "^0.4.2",
     "@simplewebauthn/browser": "^14.2.0",

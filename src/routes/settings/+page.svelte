@@ -934,6 +934,17 @@
       </div>
     </section>
 
+    <!-- Connections & Notification Center link (Batch 7) -->
+    <section class="peel-card settings-card" aria-labelledby="conn-link-heading">
+      <h2 id="conn-link-heading">Connections &amp; Notification Center</h2>
+      <p class="muted" style="font-size: 0.875rem;">
+        Manage your notification inbox, event channels, PWA push devices, webhooks, scoped API tokens, MCP server, and private calendar feed. All outbound features start off.
+      </p>
+      <div class="card-actions">
+        <Button href="/connections" variant="secondary">Open Connections</Button>
+      </div>
+    </section>
+
     <!-- Account -->
     <section class="peel-card settings-card settings-card--wide" aria-labelledby="account-heading">
       <div class="card-head-row">

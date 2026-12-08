@@ -1,0 +1,17 @@
+# Peel Features Roadmap
+
+- **Core**: Safe to spend, striped 1–12 month forecast, accounts & categories, recurring bills/subscriptions with `track_from_date`, goals, what-if simulator, stats, CSV import/export, offline PWA queue, encrypted backups, dark/light themes, blur amounts.
+- **Batch 1 — Effortless** (`batch-1`): Balance check (missing entry or undoable +/- adjustments out of stats), auto-categories, one-tap favorites with Undo, Command bar (`Ctrl+K` / `Cmd+K` + phone button).
+- **Batch 2 — Smarter planning** (`batch-2`): "Can I afford it?" (`Yes` / `Tight` / `Not yet`), dismissable Low point warning, yearly/quarterly virtual bill cushions, subscription spotting with remembered dismissals, monthly category limits (quiet until 80%).
+- **Batch 3 — Security** (`batch-3`): Optional TOTP 2FA (encrypted with `SECRETS_KEY`, local SVG QR, 8 one-time recovery codes, rate-limited), passkeys (WebAuthn), password-gated disable/management, server-side CLI recovery (`scripts/reset-2fa.mjs`).
+- **Batch 4 — Richer entries** (`batch-4`): Split purchases across categories, owner-only EXIF-stripped/auto-rotated receipt photos under `/data/receipts`, `.zip` backups when receipts exist (legacy `.json`/`.peelenc` compatible, zip-slip & size guarded), Owed & owing with partial payments and due dates.
+- **Batch 5 — Check-ins & fun** (`batch-5`): Opt-in 3-step Weekly check-in, local on-device Monthly recap PNG export (amounts hidden by default), opt-in guilt-free No-spend streaks (bills & transfers excluded).
+- **Batch 6 — Multiple currencies** *(Design only — see [docs/batch6-currencies-design.md](docs/batch6-currencies-design.md))*: Manual exchange rates, per-account currency, historical rate snapshot on transactions.
+- **Batch 7 — Connections**:
+  - **Notification center**: In-app inbox, event × channel matrix (in-app, push, email, webhook) for 10 events (`bill_due`, `bill_overdue`, `price_change`, `low_point`, `category_limit`, `goal_reached`, `payday`, `weekly_checkin`, `backup_failed`, `new_login`), quiet hours, daily digest option, restart-safe deduplication, retries, and delivery log.
+  - **PWA**: Per-device Web Push (enable, name, test, remove, dead-subscription cleanup), lock screen hides amounts & names by default, notification tap deep-linking, App Badge & manifest shortcuts (`Add expense`, `Add income`), in-app iPhone Add-to-Home-Screen guide.
+  - **Email**: SMTP settings with TLS, `"Send test"`, and readable error messages.
+  - **Webhooks**: HMAC-SHA256 signed with timestamp, retries, test button, delivery log; presets for `ntfy`, `Discord`, and generic JSON; blocks cloud metadata & link-local addresses (including redirect targets) and requires an explicit checkbox for private network URLs.
+  - **API tokens & REST API v1**: Scoped (`read`, `add entries`), expiring, revocable, shown once, stored SHA-256 hashed; documented endpoints for balances, safe to spend, transactions, bills, goals, and adding a transaction.
+  - **MCP server**: Official `@modelcontextprotocol/sdk` stateless Streamable HTTP (2026-07-28 spec), off by default, bearer token auth, strict `Origin` validation, read-only tools by default + optional `add_transaction` scope with undo, no delete/settings/backup/security tools, paginated outputs, access log, and prompt-injection data framing.
+  - **Extras**: Private revocable `.ics` calendar feed of bills & paydays (amounts hidden by default), scheduled encrypted backups with retention and failure alerts.

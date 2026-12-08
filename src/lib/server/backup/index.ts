@@ -13,6 +13,7 @@ import {
   favorites,
   goalContributions,
   goals,
+  notificationPreferences,
   recurringOccurrenceOverrides,
   recurringPriceHistory,
   recurringRules,
@@ -43,7 +44,14 @@ const BackupSettingsSchema = z.object({
   weeklyCheckinEnabled: z.boolean().optional(),
   weeklyCheckinDay: z.number().int().min(0).max(6).optional(),
   lastCheckinWeekKey: z.string().nullable().optional(),
-  showNoSpendStreaks: z.boolean().optional()
+  showNoSpendStreaks: z.boolean().optional(),
+  pushHideDetails: z.boolean().optional(),
+  quietHoursEnabled: z.boolean().optional(),
+  quietHoursStart: z.string().optional(),
+  quietHoursEnd: z.string().optional(),
+  dailyDigestEnabled: z.boolean().optional(),
+  dailyDigestHour: z.number().int().min(0).max(23).optional(),
+  calendarFeedHideAmounts: z.boolean().optional()
 });
 
 const BackupAccountSchema = z.object({
@@ -232,6 +240,25 @@ const BackupDebtPaymentSchema = z.object({
   createdAt: z.number().int()
 });
 
+const BackupNotificationPrefSchema = z.object({
+  eventType: z.enum([
+    'bill_due',
+    'bill_overdue',
+    'price_change',
+    'low_point',
+    'category_limit',
+    'goal_reached',
+    'payday',
+    'weekly_checkin',
+    'backup_failed',
+    'new_login'
+  ]),
+  inApp: z.boolean(),
+  push: z.boolean(),
+  email: z.boolean(),
+  webhook: z.boolean()
+});
+
 export const PeelBackupSchema = z.object({
   format: z.enum(['peel-backup-v1', 'peel-backup-v2']),
   exportedAt: z.string(),
@@ -249,7 +276,8 @@ export const PeelBackupSchema = z.object({
   transactionSplits: z.array(BackupTransactionSplitSchema).optional(),
   transactionReceipts: z.array(BackupTransactionReceiptSchema).optional(),
   debts: z.array(BackupDebtSchema).optional(),
-  debtPayments: z.array(BackupDebtPaymentSchema).optional()
+  debtPayments: z.array(BackupDebtPaymentSchema).optional(),
+  notificationPreferences: z.array(BackupNotificationPrefSchema).optional()
 });
 
 export type PeelBackupPayload = z.infer<typeof PeelBackupSchema>;
@@ -496,6 +524,18 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(debtPayments.ownerId, ownerId))
     .all();
 
+  const ownerNotifPrefs = handle.db
+    .select({
+      eventType: notificationPreferences.eventType,
+      inApp: notificationPreferences.inApp,
+      push: notificationPreferences.push,
+      email: notificationPreferences.email,
+      webhook: notificationPreferences.webhook
+    })
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.ownerId, ownerId))
+    .all();
+
   return {
     format: 'peel-backup-v2',
     exportedAt: new Date().toISOString(),
@@ -518,7 +558,14 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       weeklyCheckinEnabled: settingsRow?.weeklyCheckinEnabled ?? false,
       weeklyCheckinDay: settingsRow?.weeklyCheckinDay ?? 0,
       lastCheckinWeekKey: settingsRow?.lastCheckinWeekKey ?? null,
-      showNoSpendStreaks: settingsRow?.showNoSpendStreaks ?? false
+      showNoSpendStreaks: settingsRow?.showNoSpendStreaks ?? false,
+      pushHideDetails: settingsRow?.pushHideDetails ?? true,
+      quietHoursEnabled: settingsRow?.quietHoursEnabled ?? false,
+      quietHoursStart: settingsRow?.quietHoursStart ?? '22:00',
+      quietHoursEnd: settingsRow?.quietHoursEnd ?? '08:00',
+      dailyDigestEnabled: settingsRow?.dailyDigestEnabled ?? false,
+      dailyDigestHour: settingsRow?.dailyDigestHour ?? 8,
+      calendarFeedHideAmounts: settingsRow?.calendarFeedHideAmounts ?? true
     },
     accounts: ownerAccounts,
     categories: ownerCategories,
@@ -533,7 +580,8 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     transactionSplits: ownerSplits,
     transactionReceipts: ownerReceipts,
     debts: ownerDebts,
-    debtPayments: ownerDebtPayments
+    debtPayments: ownerDebtPayments,
+    notificationPreferences: ownerNotifPrefs
   };
 }
 
@@ -558,6 +606,7 @@ export function restoreOwnerBackup(
   const receiptsList = parsed.transactionReceipts ?? [];
   const debtsList = parsed.debts ?? [];
   const debtPaymentsList = parsed.debtPayments ?? [];
+  const notifPrefsList = parsed.notificationPreferences ?? [];
   const favoritesList = parsed.favorites ?? [];
   const dismissedSubsList = parsed.dismissedSubscriptionSuggestions ?? [];
 
@@ -710,6 +759,27 @@ export function restoreOwnerBackup(
           : {}),
         ...(parsed.settings.showNoSpendStreaks !== undefined
           ? { showNoSpendStreaks: parsed.settings.showNoSpendStreaks }
+          : {}),
+        ...(parsed.settings.pushHideDetails !== undefined
+          ? { pushHideDetails: parsed.settings.pushHideDetails }
+          : {}),
+        ...(parsed.settings.quietHoursEnabled !== undefined
+          ? { quietHoursEnabled: parsed.settings.quietHoursEnabled }
+          : {}),
+        ...(parsed.settings.quietHoursStart !== undefined
+          ? { quietHoursStart: parsed.settings.quietHoursStart }
+          : {}),
+        ...(parsed.settings.quietHoursEnd !== undefined
+          ? { quietHoursEnd: parsed.settings.quietHoursEnd }
+          : {}),
+        ...(parsed.settings.dailyDigestEnabled !== undefined
+          ? { dailyDigestEnabled: parsed.settings.dailyDigestEnabled }
+          : {}),
+        ...(parsed.settings.dailyDigestHour !== undefined
+          ? { dailyDigestHour: parsed.settings.dailyDigestHour }
+          : {}),
+        ...(parsed.settings.calendarFeedHideAmounts !== undefined
+          ? { calendarFeedHideAmounts: parsed.settings.calendarFeedHideAmounts }
           : {}),
         updatedAt: Date.now()
       })
@@ -1006,6 +1076,29 @@ export function restoreOwnerBackup(
           createdAt: dp.createdAt
         })
         .run();
+    }
+
+    if (notifPrefsList.length > 0) {
+      handle.db
+        .delete(notificationPreferences)
+        .where(eq(notificationPreferences.ownerId, ownerId))
+        .run();
+      const nowTs = Date.now();
+      for (const np of notifPrefsList) {
+        handle.db
+          .insert(notificationPreferences)
+          .values({
+            id: randomUUID(),
+            ownerId,
+            eventType: np.eventType,
+            inApp: np.inApp,
+            push: np.push,
+            email: np.email,
+            webhook: np.webhook,
+            updatedAt: nowTs
+          })
+          .run();
+      }
     }
   });
 

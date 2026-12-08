@@ -17,11 +17,20 @@ import { getTwoFactorStatus } from '#lib/server/auth/totp';
 import { listUserPasskeys } from '#lib/server/auth/webauthn';
 import { deleteAllOwnerData } from '#lib/server/backup';
 import { listEncryptedBackupsOnDisk } from '#lib/server/backup/encrypted';
+import { listMcpAccessLog } from '#lib/server/connections/mcp';
+import { listApiTokens } from '#lib/server/connections/tokens';
+import { listWebhooks } from '#lib/server/connections/webhooks';
 import { encryptSecret } from '#lib/server/crypto';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { users, userSettings } from '#lib/server/db/schema';
 import { getEnv } from '#lib/server/env';
-import { dispatchNotification } from '#lib/server/notifications';
+import { dispatchNotification, listPushDevices } from '#lib/server/notifications';
+import {
+  getNotificationMatrix,
+  getUnreadInboxCount,
+  listDeliveryLogs,
+  listInboxNotifications
+} from '#lib/server/notifications/center';
 import {
   createAccount,
   setAccountArchived,
@@ -125,6 +134,27 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     extras: {
       weeklyCheckinEnabled: settingsRow?.weeklyCheckinEnabled ?? false,
       showNoSpendStreaks: settingsRow?.showNoSpendStreaks ?? false
+    },
+    connections: {
+      inbox: listInboxNotifications(handle, ownerId, 40),
+      unreadCount: getUnreadInboxCount(handle, ownerId),
+      matrix: getNotificationMatrix(handle, ownerId),
+      deliveries: listDeliveryLogs(handle, ownerId, 40),
+      pushDevices: listPushDevices(handle, ownerId),
+      webhooks: listWebhooks(handle, ownerId),
+      tokens: listApiTokens(handle, ownerId),
+      mcpLog: listMcpAccessLog(handle, ownerId, 30),
+      settings: {
+        pushHideDetails: settingsRow?.pushHideDetails ?? true,
+        quietHoursEnabled: settingsRow?.quietHoursEnabled ?? false,
+        quietHoursStart: settingsRow?.quietHoursStart ?? '22:00',
+        quietHoursEnd: settingsRow?.quietHoursEnd ?? '08:00',
+        dailyDigestEnabled: settingsRow?.dailyDigestEnabled ?? false,
+        mcpEnabled: settingsRow?.mcpEnabled ?? false,
+        hasCalendarFeed: Boolean(settingsRow?.calendarFeedTokenHash),
+        calendarFeedHideAmounts: settingsRow?.calendarFeedHideAmounts ?? true,
+        lastBackupError: settingsRow?.lastBackupError ?? null
+      }
     },
     security: {
       ...getTwoFactorStatus(handle, ownerId),

@@ -5,6 +5,7 @@ import { assertIntegerCents } from '#lib/domain/money';
 import type { GoalSnapshot } from '#lib/domain/safe-to-spend';
 import type { DatabaseHandle } from '../db';
 import { accounts, goalContributions, goals, transactions } from '../db/schema';
+import { emitNotificationEvent } from '../notifications/center';
 
 export interface GoalWithDetails extends GoalSnapshot {
   accountName: string;
@@ -369,6 +370,20 @@ export function recordGoalContribution(
   });
 
   tx();
+  if (result.justCompleted) {
+    const gRow = handle.db
+      .select({ name: goals.name })
+      .from(goals)
+      .where(and(eq(goals.id, input.goalId), eq(goals.ownerId, ownerId)))
+      .get();
+    void emitNotificationEvent(handle, ownerId, {
+      eventType: 'goal_reached',
+      title: `Goal reached: ${gRow?.name ?? 'Savings goal'}`,
+      body: 'You hit 100% of your savings goal.',
+      url: '/goals',
+      dedupeKey: `goal_reached:${input.goalId}`
+    });
+  }
   return result;
 }
 

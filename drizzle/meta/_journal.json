@@ -57,6 +57,13 @@
       "when": 1796769688654,
       "tag": "0007_petite_hellcat",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796770347653,
+      "tag": "0008_polite_payback",
+      "breakpoints": true
     }
   ]
 }

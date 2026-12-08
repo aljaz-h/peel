@@ -69,6 +69,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   const isPublicPasskeyApi =
     pathname === '/api/auth/passkey/login-options' ||
     pathname === '/api/auth/passkey/login-verify';
+  const isTokenAuthenticatedApi =
+    pathname.startsWith('/api/v1/') ||
+    pathname === '/api/mcp' ||
+    pathname.startsWith('/api/calendar/');
 
   if (!isHealth) {
     const initialized = hasAnyUser();
@@ -79,7 +83,12 @@ export const handle: Handle = async ({ event, resolve }) => {
       }
     } else if (pathname === '/setup') {
       throw redirect(303, event.locals.user ? '/' : '/login');
-    } else if (!event.locals.user && pathname !== '/login' && !isPublicPasskeyApi) {
+    } else if (
+      !event.locals.user &&
+      pathname !== '/login' &&
+      !isPublicPasskeyApi &&
+      !isTokenAuthenticatedApi
+    ) {
       if (pathname.startsWith('/api/')) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401,

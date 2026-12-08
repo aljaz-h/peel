@@ -17,6 +17,7 @@ import {
 } from '#lib/server/auth/totp';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { passkeys, users } from '#lib/server/db/schema';
+import { emitNotificationEvent } from '#lib/server/notifications/center';
 import type { Actions, PageServerLoad } from './$types';
 
 const PENDING_2FA_COOKIE = 'peel_2fa_pending';
@@ -133,6 +134,12 @@ export const actions: Actions = {
 
     const session = createSession(db, user.id, parsed.data.remember);
     setSessionCookie(cookies, session.token, session.expiresAt, parsed.data.remember, secure);
+    void emitNotificationEvent(getDbHandle(), user.id, {
+      eventType: 'new_login',
+      title: 'New sign-in to Peel',
+      body: `Signed in from ${clientIp}.`,
+      url: '/settings#security'
+    });
     throw redirect(303, '/');
   },
 
@@ -175,6 +182,12 @@ export const actions: Actions = {
 
     const session = createSession(getDb(), pending.ownerId, pending.persistent);
     setSessionCookie(cookies, session.token, session.expiresAt, pending.persistent, secure);
+    void emitNotificationEvent(handle, pending.ownerId, {
+      eventType: 'new_login',
+      title: 'New sign-in to Peel',
+      body: `Signed in with 2FA from ${clientIp}.`,
+      url: '/settings#security'
+    });
     throw redirect(303, '/');
   },
 

@@ -15,6 +15,7 @@
   import { clearFinancialPageCaches, flushOfflineQueue } from '#lib/offline/queue';
   import { commandBar } from '#lib/stores/command-bar.svelte';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
+  import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { LayoutData } from './$types';
 
   interface Props {
@@ -86,6 +87,31 @@
     window.addEventListener('storage', onStorage);
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // PWA app shortcuts (?action=add-expense or ?action=add-income)
+    if (data.user) {
+      const action = new URLSearchParams(window.location.search).get('action');
+      if (action === 'add-expense' || action === 'add-income') {
+        quickAddModal.openPrefilled({ type: action === 'add-income' ? 'income' : 'expense' });
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('action');
+        window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+      }
+
+      // Sync App Badge where supported
+      const nav = navigator as Navigator & {
+        setAppBadge?: (count?: number) => Promise<void>;
+        clearAppBadge?: () => Promise<void>;
+      };
+      if (typeof nav.setAppBadge === 'function') {
+        if (data.unreadNotifications > 0) {
+          void nav.setAppBadge(data.unreadNotifications).catch(() => {});
+        } else {
+          void nav.clearAppBadge?.().catch(() => {});
+        }
+      }
+    }
+
     return () => {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('online', onOnline);

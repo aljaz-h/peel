@@ -21,6 +21,10 @@ import {
   listEnrichedRecurringRules,
   runAutoPostForOwner
 } from '../queries/recurring';
+import { getOwnerFinancialOverview } from '../queries/forecast';
+import { getCategoryLimitsForMonth } from '../queries/planning';
+import { getWeeklyCheckinData } from '../queries/checkins';
+import { emitNotificationEvent } from './center';
 
 export function ensureVapidKeys(
   handle: DatabaseHandle,
@@ -70,19 +74,56 @@ export function ensureVapidKeys(
 export function savePushSubscription(
   handle: DatabaseHandle,
   ownerId: string,
-  sub: { endpoint: string; p256dh: string; auth: string; userAgent?: string | null }
-): void {
+  sub: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    deviceName?: string | null;
+    userAgent?: string | null;
+  }
+): string {
+  const id = randomUUID();
+  const deviceName = sub.deviceName?.trim() || 'This browser';
   handle.sqlite
     .prepare(
-      `INSERT INTO push_subscriptions (id, owner_id, endpoint, p256dh, auth, user_agent, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO push_subscriptions (id, owner_id, endpoint, p256dh, auth, device_name, user_agent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(endpoint) DO UPDATE SET
          owner_id = excluded.owner_id,
          p256dh = excluded.p256dh,
          auth = excluded.auth,
+         device_name = excluded.device_name,
          user_agent = excluded.user_agent`
     )
-    .run(randomUUID(), ownerId, sub.endpoint, sub.p256dh, sub.auth, sub.userAgent ?? null, Date.now());
+    .run(id, ownerId, sub.endpoint, sub.p256dh, sub.auth, deviceName, sub.userAgent ?? null, Date.now());
+  return id;
+}
+
+export function listPushDevices(handle: DatabaseHandle, ownerId: string) {
+  return handle.db
+    .select({
+      id: pushSubscriptions.id,
+      deviceName: pushSubscriptions.deviceName,
+      endpoint: pushSubscriptions.endpoint,
+      userAgent: pushSubscriptions.userAgent,
+      lastUsedAt: pushSubscriptions.lastUsedAt,
+      createdAt: pushSubscriptions.createdAt
+    })
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.ownerId, ownerId))
+    .all();
+}
+
+export function deletePushSubscriptionById(
+  handle: DatabaseHandle,
+  ownerId: string,
+  id: string
+): boolean {
+  const res = handle.db
+    .delete(pushSubscriptions)
+    .where(and(eq(pushSubscriptions.ownerId, ownerId), eq(pushSubscriptions.id, id)))
+    .run();
+  return res.changes > 0;
 }
 
 export function deletePushSubscription(
@@ -242,21 +283,24 @@ export async function runOwnerMaintenancePass(
 
     for (const occ of upcoming) {
       const daysLeft = diffDays(occ.effectiveDueDate, today);
-      const when =
-        daysLeft < 0
-          ? `overdue (${occ.effectiveDueDate})`
-          : daysLeft === 0
-            ? 'due today'
-            : daysLeft === 1
-              ? 'due tomorrow'
-              : `due in ${daysLeft} days`;
-      const res = await dispatchNotification(handle, ownerId, {
+      const isOverdue = daysLeft < 0;
+      const when = isOverdue
+        ? `overdue (${occ.effectiveDueDate})`
+        : daysLeft === 0
+          ? 'due today'
+          : daysLeft === 1
+            ? 'due tomorrow'
+            : `due in ${daysLeft} days`;
+      const res = await emitNotificationEvent(handle, ownerId, {
+        eventType: isOverdue ? 'bill_overdue' : 'bill_due',
         title: `${occ.ruleName} ${when}`,
         body: `${formatCents(occ.amountCents, { currencyCode: settings.currencyCode, locale: settings.locale })} on ${occ.effectiveDueDate}`,
         url: '/subs',
-        dedupeKey: `bill:${occ.ruleId}:${occ.originalDueDate}:${settings.remindBeforeDays}d`
+        dedupeKey: `bill:${occ.ruleId}:${occ.originalDueDate}:${isOverdue ? 'overdue' : `${settings.remindBeforeDays}d`}`
       });
-      if (res.webPushSent > 0 || res.emailSent) notificationsSent += 1;
+      if (res.inboxAdded || res.pushSent > 0 || res.emailSent || res.webhooksSent > 0) {
+        notificationsSent += 1;
+      }
     }
 
     // Cancel-by & trial ending warnings
@@ -303,21 +347,95 @@ export async function runOwnerMaintenancePass(
 
     for (const inc of increases) {
       if (inc.newAmountCents <= inc.oldAmountCents) continue;
-      const res = await dispatchNotification(handle, ownerId, {
+      const res = await emitNotificationEvent(handle, ownerId, {
+        eventType: 'price_change',
         title: 'Subscription price went up',
         body: `Changed from ${formatCents(inc.oldAmountCents, { currencyCode: settings.currencyCode })} to ${formatCents(inc.newAmountCents, { currencyCode: settings.currencyCode })}.`,
         url: '/subs',
         dedupeKey: `price:${inc.id}`
       });
-      if (res.webPushSent > 0 || res.emailSent) notificationsSent += 1;
+      if (res.inboxAdded || res.pushSent > 0 || res.emailSent || res.webhooksSent > 0) {
+        notificationsSent += 1;
+      }
     }
   }
 
-  if (settings.autoBackupEnabled && (process.env.BACKUP_PASSPHRASE ?? '').trim().length >= 8) {
+  // Low point, payday, category limits, weekly check-in
+  try {
+    const overview = getOwnerFinancialOverview(handle, ownerId, today, { horizonMonths: 1 });
+    if (overview.lowPoint.isBelowComfort && !overview.lowPoint.isDismissed) {
+      await emitNotificationEvent(handle, ownerId, {
+        eventType: 'low_point',
+        title: 'Low balance point ahead',
+        body: `Forecast dips to ${formatCents(overview.lowPoint.lowestBalanceCents, { currencyCode: settings.currencyCode, locale: settings.locale })} on ${overview.lowPoint.lowestDate}.`,
+        url: '/',
+        dedupeKey: `low_point:${overview.lowPoint.dismissKey}`
+      });
+    }
+    if (overview.safeToSpend.payday.lastPaydayDate === today) {
+      await emitNotificationEvent(handle, ownerId, {
+        eventType: 'payday',
+        title: 'Payday today',
+        body: 'Your main payday has arrived.',
+        url: '/',
+        dedupeKey: `payday:${today}`
+      });
+    }
+    const monthKey = today.slice(0, 7);
+    const limits = getCategoryLimitsForMonth(handle, ownerId, monthKey);
+    for (const lim of limits) {
+      if (lim.status !== 'quiet') {
+        await emitNotificationEvent(handle, ownerId, {
+          eventType: 'category_limit',
+          title:
+            lim.status === 'over'
+              ? `${lim.categoryName} is over limit`
+              : `${lim.categoryName} reached ${lim.percent}% of limit`,
+          body: `${formatCents(lim.spentCents, { currencyCode: settings.currencyCode, locale: settings.locale })} of ${formatCents(lim.monthlyLimitCents, { currencyCode: settings.currencyCode, locale: settings.locale })}.`,
+          url: '/stats',
+          dedupeKey: `catlim:${lim.categoryId}:${monthKey}:${lim.status}`
+        });
+      }
+    }
+    const checkin = getWeeklyCheckinData(handle, ownerId, today);
+    if (checkin.due) {
+      await emitNotificationEvent(handle, ownerId, {
+        eventType: 'weekly_checkin',
+        title: 'Weekly check-in ready',
+        body: 'Take 2 minutes to review bills, balances, and the week ahead.',
+        url: '/',
+        dedupeKey: `checkin:${checkin.weekKey}`
+      });
+    }
+  } catch {
+    // Non-critical check
+  }
+
+  if (settings.autoBackupEnabled) {
     try {
       runEncryptedBackupToDisk(handle, ownerId);
-    } catch {
-      // Never interrupt maintenance pass
+      if (settings.lastBackupError) {
+        handle.db
+          .update(userSettings)
+          .set({ lastBackupError: null, lastBackupFailedAt: null, updatedAt: Date.now() })
+          .where(eq(userSettings.ownerId, ownerId))
+          .run();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 200) : 'Encrypted backup failed.';
+      handle.db
+        .update(userSettings)
+        .set({ lastBackupError: msg, lastBackupFailedAt: Date.now(), updatedAt: Date.now() })
+        .where(eq(userSettings.ownerId, ownerId))
+        .run();
+      await emitNotificationEvent(handle, ownerId, {
+        eventType: 'backup_failed',
+        title: 'Scheduled backup failed',
+        body: msg,
+        url: '/settings#data',
+        dedupeKey: `backup_failed:${today}`,
+        bypassQuietHours: true
+      });
     }
   }
 

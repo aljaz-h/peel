@@ -129,7 +129,11 @@ sw.addEventListener('fetch', (event) => {
 
 // Web Push notification handler
 sw.addEventListener('push', (event) => {
-  let payload = { title: 'Peel reminder', body: 'You have an upcoming bill.', url: '/subs' };
+  let payload: { title: string; body: string; url: string; badgeCount?: number } = {
+    title: 'Peel',
+    body: 'You have a new update in Peel.',
+    url: '/'
+  };
   try {
     if (event.data) {
       payload = { ...payload, ...(event.data.json() as Partial<typeof payload>) };
@@ -138,19 +142,42 @@ sw.addEventListener('push', (event) => {
     if (event.data) payload.body = event.data.text();
   }
 
-  event.waitUntil(
+  const tasks: Promise<unknown>[] = [
     sw.registration.showNotification(payload.title, {
       body: payload.body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       data: { url: payload.url }
     })
-  );
+  ];
+
+  // Update App Badge where supported
+  const nav = sw.navigator as Navigator & {
+    setAppBadge?: (count?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  if (typeof payload.badgeCount === 'number' && typeof nav.setAppBadge === 'function') {
+    tasks.push(
+      payload.badgeCount > 0 ? nav.setAppBadge(payload.badgeCount).catch(() => {}) : nav.clearAppBadge?.().catch(() => {}) ?? Promise.resolve()
+    );
+  }
+
+  event.waitUntil(Promise.all(tasks));
 });
 
 sw.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl =
     (event.notification.data as { url?: string } | undefined)?.url ?? '/';
-  event.waitUntil(sw.clients.openWindow(targetUrl));
+  event.waitUntil(
+    sw.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          void client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      return sw.clients.openWindow(targetUrl);
+    })
+  );
 });

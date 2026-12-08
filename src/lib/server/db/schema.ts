@@ -95,6 +95,20 @@ export const userSettings = sqliteTable('user_settings', {
   showNoSpendStreaks: integer('show_no_spend_streaks', { mode: 'boolean' })
     .notNull()
     .default(false),
+  // Batch 7 connections (all outbound/external features default OFF; privacy defaults ON)
+  pushHideDetails: integer('push_hide_details', { mode: 'boolean' }).notNull().default(true),
+  quietHoursEnabled: integer('quiet_hours_enabled', { mode: 'boolean' }).notNull().default(false),
+  quietHoursStart: text('quiet_hours_start').notNull().default('22:00'),
+  quietHoursEnd: text('quiet_hours_end').notNull().default('08:00'),
+  dailyDigestEnabled: integer('daily_digest_enabled', { mode: 'boolean' }).notNull().default(false),
+  dailyDigestHour: integer('daily_digest_hour').notNull().default(8),
+  mcpEnabled: integer('mcp_enabled', { mode: 'boolean' }).notNull().default(false),
+  calendarFeedTokenHash: text('calendar_feed_token_hash'),
+  calendarFeedHideAmounts: integer('calendar_feed_hide_amounts', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  lastBackupError: text('last_backup_error'),
+  lastBackupFailedAt: integer('last_backup_failed_at'),
   updatedAt: integer('updated_at').notNull()
 });
 
@@ -383,7 +397,9 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   endpoint: text('endpoint').notNull().unique(),
   p256dh: text('p256dh').notNull(),
   auth: text('auth').notNull(),
+  deviceName: text('device_name').notNull().default('This browser'),
   userAgent: text('user_agent'),
+  lastUsedAt: integer('last_used_at'),
   createdAt: integer('created_at').notNull()
 });
 
@@ -572,4 +588,141 @@ export const debtPayments = sqliteTable(
     index('idx_debt_payments_owner_debt').on(table.ownerId, table.debtId),
     check('chk_debt_payments_pos', sql`${table.amountCents} > 0`)
   ]
+);
+
+export const notificationPreferences = sqliteTable(
+  'notification_preferences',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventType: text('event_type', {
+      enum: [
+        'bill_due',
+        'bill_overdue',
+        'price_change',
+        'low_point',
+        'category_limit',
+        'goal_reached',
+        'payday',
+        'weekly_checkin',
+        'backup_failed',
+        'new_login'
+      ]
+    }).notNull(),
+    inApp: integer('in_app', { mode: 'boolean' }).notNull().default(true),
+    push: integer('push', { mode: 'boolean' }).notNull().default(false),
+    email: integer('email', { mode: 'boolean' }).notNull().default(false),
+    webhook: integer('webhook', { mode: 'boolean' }).notNull().default(false),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [uniqueIndex('idx_notif_prefs_owner_event').on(table.ownerId, table.eventType)]
+);
+
+export const inboxNotifications = sqliteTable(
+  'inbox_notifications',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    url: text('url').notNull().default('/'),
+    dedupeKey: text('dedupe_key'),
+    readAt: integer('read_at'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_inbox_owner_read_created').on(table.ownerId, table.readAt, table.createdAt),
+    uniqueIndex('idx_inbox_owner_dedupe')
+      .on(table.ownerId, table.dedupeKey)
+      .where(sql`${table.dedupeKey} IS NOT NULL`)
+  ]
+);
+
+export const notificationDeliveries = sqliteTable(
+  'notification_deliveries',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    channel: text('channel', { enum: ['web_push', 'email', 'webhook'] }).notNull(),
+    target: text('target'),
+    dedupeKey: text('dedupe_key'),
+    status: text('status', {
+      enum: ['sent', 'failed', 'queued_digest', 'skipped_quiet']
+    }).notNull(),
+    attempts: integer('attempts').notNull().default(1),
+    httpStatus: integer('http_status'),
+    errorMessage: text('error_message'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_notif_deliv_owner_created').on(table.ownerId, table.createdAt),
+    index('idx_notif_deliv_owner_dedupe').on(table.ownerId, table.dedupeKey, table.channel)
+  ]
+);
+
+export const webhooks = sqliteTable(
+  'webhooks',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    preset: text('preset', { enum: ['generic', 'ntfy', 'discord'] }).notNull().default('generic'),
+    url: text('url').notNull(),
+    secretEnc: text('secret_enc'),
+    allowPrivateNetwork: integer('allow_private_network', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [index('idx_webhooks_owner').on(table.ownerId)]
+);
+
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenPrefix: text('token_prefix').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scopeRead: integer('scope_read', { mode: 'boolean' }).notNull().default(true),
+    scopeWrite: integer('scope_write', { mode: 'boolean' }).notNull().default(false),
+    expiresAt: integer('expires_at'),
+    revokedAt: integer('revoked_at'),
+    lastUsedAt: integer('last_used_at'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [index('idx_api_tokens_owner').on(table.ownerId, table.revokedAt)]
+);
+
+export const mcpAccessLog = sqliteTable(
+  'mcp_access_log',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenId: text('token_id').references(() => apiTokens.id, { onDelete: 'set null' }),
+    tokenName: text('token_name').notNull(),
+    toolName: text('tool_name').notNull(),
+    status: text('status', { enum: ['ok', 'denied', 'error'] }).notNull(),
+    origin: text('origin'),
+    durationMs: integer('duration_ms').notNull().default(0),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [index('idx_mcp_log_owner_created').on(table.ownerId, table.createdAt)]
 );
