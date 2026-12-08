@@ -105,6 +105,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         amountCents: parsed.data.amountCents,
         frequency: 'monthly',
         anchorDate: parsed.data.date,
+        trackFromDate: parsed.data.date,
         accountId: parsed.data.accountId,
         categoryId: parsed.data.categoryId ?? null
       });

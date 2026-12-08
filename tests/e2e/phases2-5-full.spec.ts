@@ -49,6 +49,24 @@ test.describe.serial('Phases 2–5 — Recurring, Forecast, Goals, What-if, Stat
     await dialog.getByRole('button', { name: /Save changes/i }).click();
     await expect(page.getByText('Price went up')).toBeVisible();
 
+    // Add a subscription started 1 year ago -> default "Track from" (today) must NOT mark past months overdue!
+    await page.getByRole('button', { name: /Add subscription/i }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel(/^Name/i).fill('Old Spotify');
+    await dialog.getByLabel(/^Amount/i).fill('10.99');
+    await dialog.getByLabel(/Start date/i).fill('2025-12-15');
+    await dialog.getByRole('button', { name: /Add recurring item/i }).click();
+    const spotifyRow = page.getByRole('row', { name: /Old Spotify/i });
+    await expect(spotifyRow).toBeVisible();
+    await expect(spotifyRow.getByText('Overdue')).toHaveCount(0);
+
+    // Edit Old Spotify to set an earlier "Track from" date (bill really owed) -> now shows Overdue!
+    await page.getByRole('button', { name: 'Edit Old Spotify' }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel(/Track from/i).fill('2026-11-01');
+    await dialog.getByRole('button', { name: /Save changes/i }).click();
+    await expect(page.getByRole('row', { name: /Old Spotify/i }).getByText('Overdue')).toBeVisible();
+
     // Verify Bill calendar renders Gym & Salary
     await page.goto('/calendar');
     await expect(page.getByRole('heading', { name: /Bill calendar/i })).toBeVisible();

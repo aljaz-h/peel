@@ -15,6 +15,7 @@ const baseRule: RecurringRuleSpec = {
   amountCents: 65000,
   frequency: 'monthly',
   anchorDate: '2024-01-31',
+  trackFromDate: '2024-01-01',
   endDate: null,
   status: 'active',
   trialEndsOn: null,

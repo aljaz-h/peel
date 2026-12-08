@@ -38,12 +38,16 @@ export function buildForecastSeries(input: {
   const locale = input.locale ?? 'en-IE';
   const endDate = addMonthsAnchored(input.today, months);
 
-  // Collect all future unpaid recurring events in [today, endDate]
+  // Collect unpaid recurring events on or after each rule's trackFromDate through endDate.
+  // If a rule's trackFromDate is earlier than today (an owed bill), unpaid overdue occurrences
+  // from [trackFromDate, today) are included in the forecast; past payments before trackFromDate never count.
   const eventsByDate = new Map<string, number>();
   for (const rule of input.rules) {
+    const ruleFrom = rule.trackFromDate < input.today ? rule.trackFromDate : input.today;
+    if (rule.trackFromDate > endDate) continue;
     const occs = generateRuleOccurrences(
       rule,
-      input.today,
+      ruleFrom,
       endDate,
       input.today,
       input.overrides,

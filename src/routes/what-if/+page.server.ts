@@ -91,6 +91,7 @@ export const actions: Actions = {
         amountCents: monthly,
         frequency: 'monthly',
         anchorDate: today,
+        trackFromDate: today,
         endDate,
         accountId
       });
@@ -147,6 +148,7 @@ export const actions: Actions = {
         amountCents,
         frequency: 'monthly',
         anchorDate: today,
+        trackFromDate: today,
         accountId
       });
     } else {

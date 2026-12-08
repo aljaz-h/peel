@@ -10,6 +10,7 @@ const pay: RecurringRuleSpec = {
   amountCents: 150_000,
   frequency: 'monthly',
   anchorDate: '2026-12-20',
+  trackFromDate: '2026-12-08',
   endDate: null,
   status: 'active',
   trialEndsOn: null,

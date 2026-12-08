@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { addDays, isValidIsoDate } from '#lib/domain/dates';
+import { addDays, isValidIsoDate, todayInTimezone } from '#lib/domain/dates';
 import { assertIntegerCents } from '#lib/domain/money';
 import {
   findMatchingUnpaidBill,
@@ -23,7 +23,8 @@ import {
   recurringOccurrenceOverrides,
   recurringPriceHistory,
   recurringRules,
-  transactions
+  transactions,
+  userSettings
 } from '../db/schema';
 
 export interface EnrichedRecurringRule extends RecurringRuleSpec {
@@ -104,6 +105,7 @@ export function listRecurringRuleSpecs(
       amountCents: recurringRules.amountCents,
       frequency: recurringRules.frequency,
       anchorDate: recurringRules.anchorDate,
+      trackFromDate: recurringRules.trackFromDate,
       endDate: recurringRules.endDate,
       status: recurringRules.status,
       trialEndsOn: recurringRules.trialEndsOn,
@@ -135,6 +137,7 @@ export function listEnrichedRecurringRules(
          r.amount_cents AS amountCents,
          r.frequency,
          r.anchor_date AS anchorDate,
+         r.track_from_date AS trackFromDate,
          r.end_date AS endDate,
          r.status,
          r.trial_ends_on AS trialEndsOn,
@@ -196,7 +199,9 @@ export function listEnrichedRecurringRules(
         isMainPayday: Boolean(r.isMainPayday),
         autoPost: Boolean(r.autoPost)
       };
-      const nextOccurrence = getNextOccurrence(spec, addDays(today, -30), overrides, paidMap);
+      const lookback = addDays(today, -30);
+      const nextFrom = spec.trackFromDate < lookback ? spec.trackFromDate : lookback;
+      const nextOccurrence = getNextOccurrence(spec, nextFrom, overrides, paidMap, today);
       return {
         ...spec,
         accountName: r.accountName,
@@ -220,6 +225,7 @@ export interface UpsertRecurringInput {
   amountCents: number;
   frequency: RecurrenceFrequency;
   anchorDate: string;
+  trackFromDate?: string;
   endDate?: string | null;
   categoryId?: string | null;
   accountId: string;
@@ -239,6 +245,19 @@ export function createRecurringRule(
   assertIntegerCents(input.amountCents, 'amountCents');
   if (input.amountCents <= 0 || !isValidIsoDate(input.anchorDate)) {
     throw new RangeError('Invalid recurring rule parameters');
+  }
+  if (input.trackFromDate !== undefined && !isValidIsoDate(input.trackFromDate)) {
+    throw new RangeError('Invalid trackFromDate');
+  }
+
+  let resolvedTrackFromDate = input.trackFromDate;
+  if (!resolvedTrackFromDate) {
+    const tzRow = handle.db
+      .select({ timezone: userSettings.timezone })
+      .from(userSettings)
+      .where(eq(userSettings.ownerId, ownerId))
+      .get();
+    resolvedTrackFromDate = todayInTimezone(tzRow?.timezone ?? 'UTC');
   }
 
   const acct = handle.db
@@ -281,6 +300,7 @@ export function createRecurringRule(
         amountCents: input.amountCents,
         frequency: input.frequency,
         anchorDate: input.anchorDate,
+        trackFromDate: resolvedTrackFromDate,
         endDate: input.endDate && isValidIsoDate(input.endDate) ? input.endDate : null,
         categoryId: input.categoryId ?? null,
         accountId: input.accountId,
@@ -312,6 +332,9 @@ export function updateRecurringRule(
   assertIntegerCents(input.amountCents, 'amountCents');
   if (input.amountCents <= 0 || !isValidIsoDate(input.anchorDate)) {
     throw new RangeError('Invalid recurring rule update');
+  }
+  if (input.trackFromDate !== undefined && !isValidIsoDate(input.trackFromDate)) {
+    throw new RangeError('Invalid trackFromDate');
   }
 
   const existing = handle.db
@@ -358,6 +381,7 @@ export function updateRecurringRule(
         amountCents: input.amountCents,
         frequency: input.frequency,
         anchorDate: input.anchorDate,
+        trackFromDate: input.trackFromDate ?? existing.trackFromDate,
         endDate: input.endDate && isValidIsoDate(input.endDate) ? input.endDate : null,
         categoryId: input.categoryId ?? null,
         accountId: input.accountId,
@@ -571,6 +595,48 @@ export function listOccurrencesInRange(
     all.push(...generateRuleOccurrences(rule, fromDate, toDate, today, overrides, paidMap));
   }
   return all.sort(
+    (a, b) =>
+      a.effectiveDueDate.localeCompare(b.effectiveDueDate) || a.ruleName.localeCompare(b.ruleName)
+  );
+}
+
+/**
+ * Returns unpaid non-income bills/subscriptions eligible for reminders:
+ * effectiveDueDate >= rule.trackFromDate AND effectiveDueDate <= today + remindBeforeDays.
+ * Past occurrences before trackFromDate never trigger reminders; earlier trackFromDate values
+ * (for bills the user really owes) DO trigger overdue reminders until paid or skipped.
+ */
+export function listDueBillReminders(
+  handle: DatabaseHandle,
+  ownerId: string,
+  today: string,
+  remindBeforeDays: number
+): RecurringOccurrence[] {
+  const specs = listRecurringRuleSpecs(handle, ownerId).filter((r) => r.kind !== 'income');
+  if (specs.length === 0) return [];
+
+  const horizon = addDays(today, Math.max(0, remindBeforeDays));
+  const overrides = listOverrides(handle, ownerId);
+  const paidMap = getPaidOccurrenceMap(handle, ownerId);
+
+  const due: RecurringOccurrence[] = [];
+  for (const rule of specs) {
+    if (rule.trackFromDate > horizon) continue;
+    const occs = generateRuleOccurrences(
+      rule,
+      rule.trackFromDate,
+      horizon,
+      today,
+      overrides,
+      paidMap
+    );
+    for (const occ of occs) {
+      if (!occ.isPaid) {
+        due.push(occ);
+      }
+    }
+  }
+  return due.sort(
     (a, b) =>
       a.effectiveDueDate.localeCompare(b.effectiveDueDate) || a.ruleName.localeCompare(b.ruleName)
   );

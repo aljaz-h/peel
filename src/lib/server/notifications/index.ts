@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
 import { APP_NAME } from '#lib/config';
-import { addDays, diffDays, todayInTimezone } from '#lib/domain/dates';
+import { diffDays, todayInTimezone } from '#lib/domain/dates';
 import { formatCents } from '#lib/domain/money';
 import { decryptSecret, encryptSecret } from '../crypto';
 import { runEncryptedBackupToDisk } from '../backup/encrypted';
@@ -16,7 +16,11 @@ import {
   userSettings
 } from '../db/schema';
 import { getEnv } from '../env';
-import { listEnrichedRecurringRules, listOccurrencesInRange, runAutoPostForOwner } from '../queries/recurring';
+import {
+  listDueBillReminders,
+  listEnrichedRecurringRules,
+  runAutoPostForOwner
+} from '../queries/recurring';
 
 export function ensureVapidKeys(
   handle: DatabaseHandle,
@@ -233,16 +237,21 @@ export async function runOwnerMaintenancePass(
   let notificationsSent = 0;
 
   if (settings.notifyBillReminders) {
-    const horizon = addDays(today, Math.max(1, settings.remindBeforeDays));
-    const upcoming = listOccurrencesInRange(handle, ownerId, today, horizon, today).filter(
-      (o) => !o.isPaid && o.kind !== 'income'
-    );
+    const remindDays = Math.max(1, settings.remindBeforeDays);
+    const upcoming = listDueBillReminders(handle, ownerId, today, remindDays);
 
     for (const occ of upcoming) {
       const daysLeft = diffDays(occ.effectiveDueDate, today);
-      const when = daysLeft === 0 ? 'today' : daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`;
+      const when =
+        daysLeft < 0
+          ? `overdue (${occ.effectiveDueDate})`
+          : daysLeft === 0
+            ? 'due today'
+            : daysLeft === 1
+              ? 'due tomorrow'
+              : `due in ${daysLeft} days`;
       const res = await dispatchNotification(handle, ownerId, {
-        title: `${occ.ruleName} due ${when}`,
+        title: `${occ.ruleName} ${when}`,
         body: `${formatCents(occ.amountCents, { currencyCode: settings.currencyCode, locale: settings.locale })} on ${occ.effectiveDueDate}`,
         url: '/subs',
         dedupeKey: `bill:${occ.ruleId}:${occ.originalDueDate}:${settings.remindBeforeDays}d`

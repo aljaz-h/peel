@@ -142,7 +142,8 @@ export const recurringRules = sqliteTable(
     })
       .notNull()
       .default('monthly'),
-    anchorDate: text('anchor_date').notNull(), // YYYY-MM-DD (preserves 31st & leap-year anchoring)
+    anchorDate: text('anchor_date').notNull(), // YYYY-MM-DD (preserves original start / billing day, e.g. 31st & leap years)
+    trackFromDate: text('track_from_date').notNull(), // YYYY-MM-DD (only unpaid occurrences >= trackFromDate count)
     endDate: text('end_date'), // optional YYYY-MM-DD for installments
     categoryId: text('category_id').references(() => categories.id, { onDelete: 'set null' }),
     accountId: text('account_id')

@@ -64,6 +64,7 @@ const BackupRecurringRuleSchema = z.object({
   amountCents: z.number().int().positive(),
   frequency: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']),
   anchorDate: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD anchorDate'),
+  trackFromDate: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD trackFromDate').optional(),
   endDate: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD endDate').nullable(),
   categoryId: z.string().nullable(),
   accountId: z.string().min(1),
@@ -215,6 +216,7 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       amountCents: recurringRules.amountCents,
       frequency: recurringRules.frequency,
       anchorDate: recurringRules.anchorDate,
+      trackFromDate: recurringRules.trackFromDate,
       endDate: recurringRules.endDate,
       categoryId: recurringRules.categoryId,
       accountId: recurringRules.accountId,
@@ -520,6 +522,8 @@ export function restoreOwnerBackup(
 
     // Insert recurring rules, price history, and overrides
     for (const r of rulesList) {
+      const migratedTrackFrom =
+        r.trackFromDate ?? new Date(r.createdAt).toISOString().slice(0, 10);
       handle.db
         .insert(recurringRules)
         .values({
@@ -531,6 +535,7 @@ export function restoreOwnerBackup(
           amountCents: r.amountCents,
           frequency: r.frequency,
           anchorDate: r.anchorDate,
+          trackFromDate: migratedTrackFrom,
           endDate: r.endDate,
           categoryId: r.categoryId ? catMap.get(r.categoryId)! : null,
           accountId: acctMap.get(r.accountId)!,

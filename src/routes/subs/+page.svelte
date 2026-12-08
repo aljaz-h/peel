@@ -48,6 +48,7 @@
   let amount = $state('');
   let frequency = $state<RecurrenceFrequency>('monthly');
   let anchorDate = $state('');
+  let trackFromDate = $state('');
   let endDate = $state('');
   let accountId = $state('');
   let categoryId = $state('');
@@ -138,6 +139,7 @@
     amount = '';
     frequency = 'monthly';
     anchorDate = data.today;
+    trackFromDate = data.today;
     endDate = '';
     accountId = data.accounts[0]?.id ?? '';
     categoryId = '';
@@ -156,6 +158,7 @@
     amount = (r.amountCents / 100).toFixed(2);
     frequency = r.frequency;
     anchorDate = r.anchorDate;
+    trackFromDate = r.trackFromDate;
     endDate = r.endDate ?? '';
     accountId = r.accountId;
     categoryId = r.categoryId ?? '';
@@ -583,10 +586,23 @@
         id="rec-anchor"
         name="anchorDate"
         type="date"
-        label="First / next due date"
+        label="Start date (billing day)"
+        hint="Sets the billing day, e.g. the 31st."
         bind:value={anchorDate}
         required
       />
+      <Field
+        id="rec-track-from"
+        name="trackFromDate"
+        type="date"
+        label="Track from"
+        hint="Defaults to today. Set earlier for a bill you still owe."
+        bind:value={trackFromDate}
+        required
+      />
+    </div>
+
+    <div class="two-col">
       <Select
         id="rec-account"
         name="accountId"
@@ -594,9 +610,6 @@
         options={accountOptions}
         bind:value={accountId}
       />
-    </div>
-
-    <div class="two-col">
       <Select
         id="rec-category"
         name="categoryId"
@@ -604,7 +617,17 @@
         options={categoryOptions}
         bind:value={categoryId}
       />
+    </div>
+
+    <div class="two-col">
       <Select id="rec-status" name="status" label="Status" options={statusOptions} bind:value={status} />
+      <Field
+        id="rec-end"
+        name="endDate"
+        type="date"
+        label="End date (optional)"
+        bind:value={endDate}
+      />
     </div>
 
     {#if kind !== 'income'}
@@ -625,14 +648,6 @@
         />
       </div>
     {/if}
-
-    <Field
-      id="rec-end"
-      name="endDate"
-      type="date"
-      label="End date (optional, e.g. installments)"
-      bind:value={endDate}
-    />
 
     <Switch
       id="rec-autopost"

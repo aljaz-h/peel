@@ -22,7 +22,8 @@ const RuleSchema = z.object({
   isMainPayday: z.boolean().default(false),
   amount: z.string().min(1, 'Enter an amount.'),
   frequency: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']),
-  anchorDate: z.string().refine(isValidIsoDate, 'Enter a valid date.'),
+  anchorDate: z.string().refine(isValidIsoDate, 'Enter a valid start date.'),
+  trackFromDate: z.string().refine(isValidIsoDate, 'Enter a valid track-from date.').optional(),
   endDate: z.string().optional(),
   accountId: z.string().min(1, 'Select an account.'),
   categoryId: z.string().optional(),
@@ -107,6 +108,7 @@ export const actions: Actions = {
       amount: String(formData.get('amount') ?? ''),
       frequency: String(formData.get('frequency') ?? 'monthly'),
       anchorDate: String(formData.get('anchorDate') ?? ''),
+      trackFromDate: String(formData.get('trackFromDate') ?? '').trim() || undefined,
       endDate: String(formData.get('endDate') ?? '').trim() || undefined,
       accountId: String(formData.get('accountId') ?? ''),
       categoryId: String(formData.get('categoryId') ?? '').trim() || undefined,
@@ -126,9 +128,11 @@ export const actions: Actions = {
       return fail(400, { ruleError: 'Enter a valid amount greater than zero.' });
     }
 
+    const today = todayInTimezone(locals.settings.timezone);
     createRecurringRule(getDbHandle(), locals.user!.id, {
       ...parsed.data,
       amountCents: cents,
+      trackFromDate: parsed.data.trackFromDate ?? today,
       endDate: parsed.data.endDate ?? null,
       categoryId: parsed.data.categoryId ?? null,
       trialEndsOn: parsed.data.trialEndsOn ?? null,
@@ -149,6 +153,7 @@ export const actions: Actions = {
       amount: String(formData.get('amount') ?? ''),
       frequency: String(formData.get('frequency') ?? 'monthly'),
       anchorDate: String(formData.get('anchorDate') ?? ''),
+      trackFromDate: String(formData.get('trackFromDate') ?? '').trim() || undefined,
       endDate: String(formData.get('endDate') ?? '').trim() || undefined,
       accountId: String(formData.get('accountId') ?? ''),
       categoryId: String(formData.get('categoryId') ?? '').trim() || undefined,

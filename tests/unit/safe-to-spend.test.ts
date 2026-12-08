@@ -10,6 +10,7 @@ const paydayRule: RecurringRuleSpec = {
   amountCents: 145000,
   frequency: 'monthly',
   anchorDate: '2026-01-20',
+  trackFromDate: '2026-01-01',
   endDate: null,
   status: 'active',
   trialEndsOn: null,

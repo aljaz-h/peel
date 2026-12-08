@@ -17,7 +17,8 @@ export interface RecurringRuleSpec {
   isMainPayday: boolean;
   amountCents: number;
   frequency: RecurrenceFrequency;
-  anchorDate: string; // YYYY-MM-DD
+  anchorDate: string; // YYYY-MM-DD (original start date / billing day anchor)
+  trackFromDate: string; // YYYY-MM-DD (only unpaid occurrences >= trackFromDate count)
   endDate: string | null;
   status: RecurringStatus;
   trialEndsOn: string | null;
@@ -110,6 +111,7 @@ function estimateStartStep(
 /**
  * Generates active occurrences for a single rule whose EFFECTIVE due date falls in [fromDate, toDate].
  * Excludes skipped occurrences; applies rescheduled dates; tags paid occurrences using `paidMap`.
+ * Unless `options.ignoreTrackFrom` is true, excludes unpaid occurrences earlier than `rule.trackFromDate`.
  */
 export function generateRuleOccurrences(
   rule: RecurringRuleSpec,
@@ -117,7 +119,8 @@ export function generateRuleOccurrences(
   toDate: string,
   today: string,
   overrides: readonly OccurrenceOverride[] = [],
-  paidMap: ReadonlyMap<string, string> = new Map()
+  paidMap: ReadonlyMap<string, string> = new Map(),
+  options?: { ignoreTrackFrom?: boolean }
 ): RecurringOccurrence[] {
   if (rule.status === 'paused' || rule.status === 'cancelled') return [];
   if (toDate < fromDate) return [];
@@ -152,6 +155,11 @@ export function generateRuleOccurrences(
     const paidTxId = paidMap.get(key) ?? null;
     const isPaid = paidTxId !== null;
 
+    // Only unpaid occurrences on or after trackFromDate count (in Safe to spend, forecast, calendar, reminders)
+    if (!options?.ignoreTrackFrom && !isPaid && effective < rule.trackFromDate) {
+      continue;
+    }
+
     results.push({
       ruleId: rule.id,
       ruleName: rule.name,
@@ -173,16 +181,18 @@ export function generateRuleOccurrences(
 }
 
 /**
- * Finds the next occurrence strictly on or after `fromDate` (for Subs "Next charge").
+ * Finds the next unpaid occurrence on or after `fromDate` (for Subs "Next charge").
+ * `today` is used to compute `isOverdue` accurately when `fromDate` looks back before today.
  */
 export function getNextOccurrence(
   rule: RecurringRuleSpec,
   fromDate: string,
   overrides: readonly OccurrenceOverride[] = [],
-  paidMap: ReadonlyMap<string, string> = new Map()
+  paidMap: ReadonlyMap<string, string> = new Map(),
+  today: string = fromDate
 ): RecurringOccurrence | null {
-  const windowEnd = addYearsAnchored(fromDate, 2);
-  const occs = generateRuleOccurrences(rule, fromDate, windowEnd, fromDate, overrides, paidMap);
+  const windowEnd = addYearsAnchored(today, 2);
+  const occs = generateRuleOccurrences(rule, fromDate, windowEnd, today, overrides, paidMap);
   return occs.find((o) => !o.isPaid) ?? occs[0] ?? null;
 }
 
@@ -235,7 +245,9 @@ export function resolvePaydayWindow(
     pastWindowStart,
     futureWindowEnd,
     today,
-    overrides
+    overrides,
+    new Map(),
+    { ignoreTrackFrom: true }
   ).sort((a, b) => a.effectiveDueDate.localeCompare(b.effectiveDueDate));
 
   // Strictly future payday (> today), so on payday itself we look forward to the next cycle!
