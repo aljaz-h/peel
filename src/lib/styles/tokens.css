@@ -1,0 +1,165 @@
+/* ============================================================================
+ * Peel Design Tokens
+ * Strict palette: no purple, no gradients, no drop-shadow glass effects.
+ * ============================================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* Core palette — Dark (default) */
+  --bg: #0f100e;
+  --card: #1a1c18;
+  --raised: #262923;
+  --raised-hover: #30342c;
+  --text: #f4f6ef;
+  --muted: #a3a89a;
+  --lime: #bef25a;
+  --lime-hover: #c9f674;
+  --sky: #6cc4ff;
+  --sky-text: #6cc4ff;
+  --coral: #ff8261;
+  --coral-text: #ff8261;
+  --ink: #14170c;
+
+  /* Hairlines & focus */
+  --border: rgba(244, 246, 239, 0.16);
+  --border-strong: rgba(244, 246, 239, 0.28);
+  --border-subtle: rgba(244, 246, 239, 0.08);
+  --focus-ring: #6cc4ff;
+  --scrim: rgba(15, 16, 14, 0.72);
+
+  /* Switch thumb / track */
+  --switch-off-bg: #32362e;
+  --switch-off-knob: #f4f6ef;
+  --switch-on-bg: #bef25a;
+  --switch-on-knob: #14170c;
+
+  /* Toast (light pill on dark, ink pill on light — matching style guide) */
+  --toast-bg: #f4f6ef;
+  --toast-text: #14170c;
+  --toast-btn-bg: #14170c;
+  --toast-btn-text: #f4f6ef;
+
+  /* Typography */
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-body: 'Figtree', system-ui, -apple-system, sans-serif;
+
+  /* Shape & spacing */
+  --radius-card: 28px;
+  --radius-row: 16px;
+  --radius-menu: 18px;
+  --radius-input: 16px;
+  --radius-pill: 9999px;
+
+  --pad-card: 24px;
+  --gap-xs: 8px;
+  --gap-sm: 12px;
+  --gap-md: 20px;
+  --gap-lg: 28px;
+  --tap-min: 44px;
+
+  /* Motion (150–300ms, never delays input) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 280ms;
+}
+
+/* Light theme override */
+:root[data-theme='light'],
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+
+  --bg: #f3f3ea;
+  --card: #ffffff;
+  --raised: #e9eadf;
+  --raised-hover: #dfe0d3;
+  --text: #171911;
+  --muted: #55594a;
+  --lime: #bef25a;
+  --lime-hover: #b2ea46;
+  --sky: #6cc4ff;
+  --sky-text: #0b5c93;
+  --coral: #ff8261;
+  --coral-text: #b53517;
+  --ink: #14170c;
+
+  --border: rgba(23, 25, 17, 0.18);
+  --border-strong: rgba(23, 25, 17, 0.32);
+  --border-subtle: rgba(23, 25, 17, 0.09);
+  --focus-ring: #0b5c93;
+  --scrim: rgba(20, 23, 12, 0.48);
+
+  --switch-off-bg: #d4d6c8;
+  --switch-off-knob: #ffffff;
+  --switch-on-bg: #bef25a;
+  --switch-on-knob: #14170c;
+
+  --toast-bg: #171911;
+  --toast-text: #f4f6ef;
+  --toast-btn-bg: #bef25a;
+  --toast-btn-text: #14170c;
+}
+
+/* System theme follows OS preference */
+@media (prefers-color-scheme: light) {
+  :root[data-theme='system'] {
+    color-scheme: light;
+
+    --bg: #f3f3ea;
+    --card: #ffffff;
+    --raised: #e9eadf;
+    --raised-hover: #dfe0d3;
+    --text: #171911;
+    --muted: #55594a;
+    --lime: #bef25a;
+    --lime-hover: #b2ea46;
+    --sky: #6cc4ff;
+    --sky-text: #0b5c93;
+    --coral: #ff8261;
+    --coral-text: #b53517;
+    --ink: #14170c;
+
+    --border: rgba(23, 25, 17, 0.18);
+    --border-strong: rgba(23, 25, 17, 0.32);
+    --border-subtle: rgba(23, 25, 17, 0.09);
+    --focus-ring: #0b5c93;
+    --scrim: rgba(20, 23, 12, 0.48);
+
+    --switch-off-bg: #d4d6c8;
+    --switch-off-knob: #ffffff;
+    --switch-on-bg: #bef25a;
+    --switch-on-knob: #14170c;
+
+    --toast-bg: #171911;
+    --toast-text: #f4f6ef;
+    --toast-btn-bg: #bef25a;
+    --toast-btn-text: #14170c;
+  }
+}
+
+/* Brand logo visibility helpers (works without JS if needed) */
+.logo-light-only {
+  display: none;
+}
+.logo-dark-only {
+  display: inline-flex;
+}
+
+:root[data-theme='light'] .logo-dark-only,
+:root:has(> head > meta[name='color-scheme'][content='light']) .logo-dark-only {
+  display: none;
+}
+:root[data-theme='light'] .logo-light-only,
+:root:has(> head > meta[name='color-scheme'][content='light']) .logo-light-only {
+  display: inline-flex;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='system'] .logo-dark-only {
+    display: none;
+  }
+  :root[data-theme='system'] .logo-light-only {
+    display: inline-flex;
+  }
+}

@@ -1,0 +1,47 @@
+<script lang="ts">
+  interface Props {
+    value: number;
+    max?: number;
+    tone?: 'lime' | 'sky';
+    label: string;
+  }
+
+  let { value, max = 100, tone = 'lime', label }: Props = $props();
+
+  const pct = $derived(max <= 0 ? 0 : Math.max(0, Math.min(100, (value / max) * 100)));
+</script>
+
+<div
+  class="progress"
+  role="progressbar"
+  aria-label={label}
+  aria-valuemin={0}
+  aria-valuemax={max}
+  aria-valuenow={Math.round(Math.max(0, Math.min(max, value)))}
+>
+  <div class="progress__fill progress__fill--{tone}" style:width="{pct}%"></div>
+</div>
+
+<style>
+  .progress {
+    width: 100%;
+    height: 10px;
+    border-radius: var(--radius-pill);
+    background-color: var(--raised);
+    overflow: hidden;
+  }
+
+  .progress__fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    transition: width var(--dur-slow) var(--ease-out);
+  }
+
+  .progress__fill--lime {
+    background-color: var(--lime);
+  }
+
+  .progress__fill--sky {
+    background-color: var(--sky);
+  }
+</style>
