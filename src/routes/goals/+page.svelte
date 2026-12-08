@@ -1,0 +1,562 @@
+<script lang="ts">
+  import { enhance } from '$app/forms';
+  import Confetti from 'phosphor-svelte/lib/Confetti';
+  import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
+  import Plus from 'phosphor-svelte/lib/Plus';
+  import { dndzone, type DndEvent } from 'svelte-dnd-action';
+  import { flip } from 'svelte/animate';
+  import { APP_NAME } from '#lib/config';
+  import {
+    Button,
+    EmptyState,
+    Field,
+    Modal,
+    MoneyAmount,
+    Progress,
+    SegmentedControl,
+    Select,
+    showToast
+  } from '#lib/components/ui';
+  import type { GoalWithDetails } from '#lib/server/queries/goals';
+  import { preferences } from '#lib/stores/preferences.svelte';
+  import type { ActionData, PageData } from './$types';
+
+  interface Props {
+    data: PageData;
+    form: ActionData;
+  }
+
+  let { data, form }: Props = $props();
+
+  let goalList = $derived<GoalWithDetails[]>(data.goals.map((g) => ({ ...g })));
+
+  // Goal create/edit modal
+  let editModalOpen = $state(false);
+  let editing = $state<GoalWithDetails | null>(null);
+  let goalName = $state('');
+  let goalAccountId = $state('');
+  let goalTarget = $state('');
+  let goalMonthly = $state('0');
+  let goalTargetDate = $state('');
+  let goalInitialSaved = $state('0');
+
+  // Contribute / withdraw modal
+  let contribGoal = $state<GoalWithDetails | null>(null);
+  let contribDir = $state<'deposit' | 'withdraw'>('deposit');
+  let contribAmount = $state('');
+  let contribSourceAccount = $state('');
+  let celebratedGoalName = $state<string | null>(null);
+
+  const accountOptions = $derived(
+    data.accounts.map((a) => ({
+      value: a.id,
+      label: a.isSpendable ? `${a.name} (spendable — reserved)` : `${a.name} (non-spendable — transfer)`
+    }))
+  );
+
+  const spendableOptions = $derived(
+    data.accounts.filter((a) => a.isSpendable).map((a) => ({ value: a.id, label: a.name }))
+  );
+
+  const dirSegments = [
+    { value: 'deposit', label: 'Add money' },
+    { value: 'withdraw', label: 'Withdraw' }
+  ] as const;
+
+  function openNewGoal() {
+    editing = null;
+    goalName = '';
+    goalAccountId = data.accounts[0]?.id ?? '';
+    goalTarget = '';
+    goalMonthly = '50';
+    goalTargetDate = '';
+    goalInitialSaved = '0';
+    editModalOpen = true;
+  }
+
+  function openEditGoal(g: GoalWithDetails) {
+    editing = g;
+    goalName = g.name;
+    goalAccountId = g.accountId;
+    goalTarget = (g.targetCents / 100).toFixed(2);
+    goalMonthly = (g.monthlyContributionCents / 100).toFixed(2);
+    goalTargetDate = g.targetDate ?? '';
+    editModalOpen = true;
+  }
+
+  function openContribute(g: GoalWithDetails) {
+    contribGoal = g;
+    contribDir = 'deposit';
+    contribAmount = g.monthlyContributionCents > 0 ? (g.monthlyContributionCents / 100).toFixed(2) : '';
+    contribSourceAccount = spendableOptions[0]?.value ?? '';
+  }
+
+  function formatDeadline(iso: string | null): string {
+    if (!iso) return 'No deadline';
+    const [y, m] = iso.split('-').map((n) => Number.parseInt(n, 10)) as [number, number];
+    const mon = new Intl.DateTimeFormat(preferences.locale, {
+      month: 'long',
+      timeZone: 'UTC'
+    }).format(new Date(Date.UTC(y, m - 1, 15)));
+    return `Target ${mon}`;
+  }
+
+  function handleDndConsider(e: CustomEvent<DndEvent<GoalWithDetails>>) {
+    goalList = [...e.detail.items];
+  }
+
+  async function handleDndFinalize(e: CustomEvent<DndEvent<GoalWithDetails>>) {
+    goalList = [...e.detail.items];
+    const res = await fetch('/api/goals/reorder', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orderedIds: goalList.map((g) => g.id) })
+    });
+    if (res.ok) {
+      showToast('Goal order saved');
+    }
+  }
+</script>
+
+<svelte:head>
+  <title>Goals | {APP_NAME}</title>
+</svelte:head>
+
+<div class="goals-page">
+  <div class="page-head">
+    <h1>Things you’re saving for</h1>
+    <Button variant="primary" onclick={openNewGoal}>
+      <Plus size={18} weight="bold" aria-hidden="true" />
+      <span>New goal</span>
+    </Button>
+  </div>
+
+  {#if celebratedGoalName}
+    <div class="celebrate-banner" role="status" aria-live="polite">
+      <div class="celebrate-banner__left">
+        <Confetti size={24} weight="fill" aria-hidden="true" />
+        <span><strong>{celebratedGoalName}</strong> reached 100%! Nice work.</span>
+      </div>
+      <Button variant="ink" size="sm" onclick={() => (celebratedGoalName = null)}>Dismiss</Button>
+    </div>
+  {/if}
+
+  {#if goalList.length === 0}
+    <EmptyState
+      title="No goals yet"
+      description="Pick something to save for. Link each goal to a spendable or savings account."
+    >
+      {#snippet action()}
+        <Button variant="primary" onclick={openNewGoal}>New goal</Button>
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <p class="reorder-hint">Drag cards or press Space + Arrow keys to reorder goals.</p>
+
+    <div
+      class="goals-grid"
+      aria-label="Savings goals"
+      use:dndzone={{ items: goalList, flipDurationMs: 200, dropTargetStyle: {} }}
+      onconsider={handleDndConsider}
+      onfinalize={(e) => void handleDndFinalize(e)}
+    >
+      {#each goalList as goal (goal.id)}
+        <article class="peel-card goal-card" animate:flip={{ duration: 200 }}>
+          <div class="goal-card__top">
+            <div class="goal-card__title-wrap">
+              <DotsSixVertical size={18} weight="bold" class="drag-icon" aria-hidden="true" />
+              <h2>{goal.name}</h2>
+            </div>
+            <span class="muted tabular-nums">{goal.percent}%</span>
+          </div>
+
+          <div class="goal-card__amounts">
+            <p class="goal-card__saved font-display">
+              <MoneyAmount
+                cents={goal.savedCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+            </p>
+            <p class="muted">
+              of
+              <MoneyAmount
+                cents={goal.targetCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+              · {goal.accountName}
+            </p>
+          </div>
+
+          <div class="goal-card__meta">
+            <span class="meta-strong">{formatDeadline(goal.targetDate)}</span>
+            <span class="muted tabular-nums">
+              <MoneyAmount
+                cents={goal.monthlyContributionCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+              a month
+            </span>
+          </div>
+
+          <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
+
+          <div class="goal-card__actions">
+            <Button variant="primary" size="sm" onclick={() => openContribute(goal)}>
+              + Add money
+            </Button>
+            <Button variant="secondary" size="sm" onclick={() => openEditGoal(goal)}>Edit</Button>
+          </div>
+        </article>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<!-- Create / Edit Goal Modal -->
+<Modal
+  bind:open={editModalOpen}
+  title={editing ? `Edit ${editing.name}` : 'New goal'}
+  maxWidth="480px"
+>
+  <form
+    method="POST"
+    action={editing ? '?/updateGoal' : '?/createGoal'}
+    class="modal-form"
+    use:enhance={() => {
+      return async ({ result, update }) => {
+        await update();
+        if (result.type === 'success') {
+          editModalOpen = false;
+          showToast(editing ? 'Goal updated' : 'Goal created');
+        }
+      };
+    }}
+  >
+    {#if editing}
+      <input type="hidden" name="id" value={editing.id} />
+    {/if}
+
+    <Field
+      id="goal-name"
+      name="name"
+      label="Goal name"
+      bind:value={goalName}
+      placeholder="e.g. Summer trip"
+      required
+    />
+
+    <Select
+      id="goal-account"
+      name="accountId"
+      label="Linked account"
+      options={accountOptions}
+      bind:value={goalAccountId}
+    />
+
+    <div class="two-col">
+      <Field
+        id="goal-target"
+        name="target"
+        label="Target amount"
+        bind:value={goalTarget}
+        placeholder="1200"
+        inputmode="decimal"
+        required
+      />
+      <Field
+        id="goal-monthly"
+        name="monthly"
+        label="Monthly plan"
+        bind:value={goalMonthly}
+        placeholder="94"
+        inputmode="decimal"
+      />
+    </div>
+
+    <div class="two-col">
+      <Field
+        id="goal-deadline"
+        name="targetDate"
+        type="date"
+        label="Target date (optional)"
+        bind:value={goalTargetDate}
+      />
+
+      {#if !editing}
+        <Field
+          id="goal-initial"
+          name="initialSaved"
+          label="Already saved"
+          bind:value={goalInitialSaved}
+          placeholder="0"
+          inputmode="decimal"
+        />
+      {/if}
+    </div>
+
+    {#if form?.goalError}
+      <p class="form-error" role="alert">{form.goalError}</p>
+    {/if}
+
+    <div class="modal-actions">
+      <Button type="submit" variant="primary">{editing ? 'Save goal' : 'Create goal'}</Button>
+    </div>
+  </form>
+
+  {#if editing}
+    <form
+      method="POST"
+      action="?/deleteGoal"
+      use:enhance={() => {
+        return async ({ result, update }) => {
+          await update();
+          if (result.type === 'success') {
+            editModalOpen = false;
+            showToast('Goal deleted');
+          }
+        };
+      }}
+    >
+      <input type="hidden" name="id" value={editing.id} />
+      <Button type="submit" variant="danger" size="sm">Delete goal</Button>
+    </form>
+  {/if}
+</Modal>
+
+<!-- Add / Withdraw Money Modal -->
+<Modal
+  open={contribGoal !== null}
+  onOpenChange={(open) => {
+    if (!open) contribGoal = null;
+  }}
+  title={contribGoal ? contribGoal.name : 'Goal money'}
+  description={contribGoal
+    ? contribGoal.accountIsSpendable
+      ? `Linked to spendable account (${contribGoal.accountName}): reserves money out of Safe to spend.`
+      : `Linked to non-spendable account (${contribGoal.accountName}): records a transfer automatically.`
+    : undefined}
+  maxWidth="440px"
+>
+  {#if contribGoal}
+    <form
+      method="POST"
+      action="?/contribute"
+      class="modal-form"
+      use:enhance={() => {
+        const activeName = contribGoal?.name ?? 'Goal';
+        const activeDir = contribDir;
+        return async ({ result, update }) => {
+          await update();
+          if (result.type === 'success') {
+            const payload = result.data as { justCompleted?: boolean } | undefined;
+            contribGoal = null;
+            if (payload?.justCompleted) {
+              celebratedGoalName = activeName;
+            }
+            showToast(activeDir === 'withdraw' ? 'Withdrew from goal' : 'Added to goal');
+          }
+        };
+      }}
+    >
+      <input type="hidden" name="goalId" value={contribGoal.id} />
+
+      <SegmentedControl
+        name="direction"
+        ariaLabel="Deposit or withdraw"
+        options={dirSegments}
+        bind:value={contribDir}
+        fullWidth
+      />
+
+      <Field
+        id="contrib-amount"
+        name="amount"
+        label="Amount"
+        bind:value={contribAmount}
+        placeholder="50.00"
+        inputmode="decimal"
+        required
+      />
+
+      {#if !contribGoal.accountIsSpendable && spendableOptions.length > 0}
+        <Select
+          id="contrib-source"
+          name="sourceAccountId"
+          label={contribDir === 'deposit' ? 'Transfer from account' : 'Transfer back to account'}
+          options={spendableOptions}
+          bind:value={contribSourceAccount}
+        />
+      {/if}
+
+      {#if form?.contribError}
+        <p class="form-error" role="alert">{form.contribError}</p>
+      {/if}
+
+      <Button type="submit" variant="primary">
+        {contribDir === 'withdraw' ? 'Withdraw money' : 'Add money'}
+      </Button>
+    </form>
+  {/if}
+</Modal>
+
+<style>
+  .goals-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .reorder-hint {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .celebrate-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    border-radius: var(--radius-card);
+    background-color: var(--lime);
+    color: var(--ink);
+    animation: pop-in var(--dur-base) var(--ease-out) both;
+  }
+
+  .celebrate-banner__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1rem;
+  }
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .goals-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .goal-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    cursor: grab;
+  }
+
+  .goal-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .goal-card__title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .goal-card__title-wrap :global(.drag-icon) {
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .goal-card__amounts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .goal-card__saved {
+    font-size: clamp(2rem, 3vw, 2.5rem);
+    line-height: 1.05;
+  }
+
+  .goal-card__meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.875rem;
+  }
+
+  .meta-strong {
+    font-weight: 600;
+  }
+
+  .muted {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .goal-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  .modal-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .form-error {
+    color: var(--coral-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  @media (max-width: 960px) {
+    .goals-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 620px) {
+    .goals-grid,
+    .two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

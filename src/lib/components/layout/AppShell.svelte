@@ -1,14 +1,19 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { page } from '$app/state';
+  import CalendarBlank from 'phosphor-svelte/lib/CalendarBlank';
+  import ChartBar from 'phosphor-svelte/lib/ChartBar';
   import DotsThreeOutline from 'phosphor-svelte/lib/DotsThreeOutline';
   import Eye from 'phosphor-svelte/lib/Eye';
   import EyeSlash from 'phosphor-svelte/lib/EyeSlash';
   import GearSix from 'phosphor-svelte/lib/GearSix';
   import House from 'phosphor-svelte/lib/House';
   import Moon from 'phosphor-svelte/lib/Moon';
+  import Repeat from 'phosphor-svelte/lib/Repeat';
   import SignOut from 'phosphor-svelte/lib/SignOut';
+  import Sparkle from 'phosphor-svelte/lib/Sparkle';
   import Sun from 'phosphor-svelte/lib/Sun';
+  import Target from 'phosphor-svelte/lib/Target';
   import Trash from 'phosphor-svelte/lib/Trash';
   import Wallet from 'phosphor-svelte/lib/Wallet';
   import type { Snippet } from 'svelte';
@@ -23,15 +28,24 @@
 
   let moreOpen = $state(false);
 
-  // Show only built routes — Subs, Goals, Stats, What if unlock in Phases 2–4.
   const desktopNav = [
     { href: '/', label: 'Home' },
-    { href: '/money', label: 'Money' }
+    { href: '/money', label: 'Money' },
+    { href: '/subs', label: 'Subs' },
+    { href: '/goals', label: 'Goals' },
+    { href: '/stats', label: 'Stats' },
+    { href: '/what-if', label: 'What if' }
   ] as const;
 
   const currentPath = $derived(page.url.pathname);
   const isSettings = $derived(currentPath === '/settings');
-  const isMoreArea = $derived(currentPath === '/settings' || currentPath === '/trash');
+  const isMoreArea = $derived(
+    currentPath === '/settings' ||
+      currentPath === '/trash' ||
+      currentPath === '/stats' ||
+      currentPath === '/what-if' ||
+      currentPath === '/calendar'
+  );
   const nextThemeLabel = $derived(preferences.effectiveTheme === 'dark' ? 'Light mode' : 'Dark mode');
 
   function isActive(href: string): boolean {
@@ -141,7 +155,7 @@
     {@render children()}
   </main>
 
-  <!-- Mobile bottom navigation (expands to 5 tabs: Home, Money, Subs, Goals, More as phases land) -->
+  <!-- Phone 5-tab bottom navigation: Home, Money, Subs, Goals, More -->
   <nav class="mobile-nav" aria-label="Mobile">
     <a
       href="/"
@@ -149,7 +163,7 @@
       class:mobile-nav__item--active={isActive('/')}
       aria-current={isActive('/') ? 'page' : undefined}
     >
-      <House size={20} weight={isActive('/') ? 'fill' : 'regular'} aria-hidden="true" />
+      <House size={19} weight={isActive('/') ? 'fill' : 'regular'} aria-hidden="true" />
       <span>Home</span>
     </a>
 
@@ -159,8 +173,28 @@
       class:mobile-nav__item--active={isActive('/money')}
       aria-current={isActive('/money') ? 'page' : undefined}
     >
-      <Wallet size={20} weight={isActive('/money') ? 'fill' : 'regular'} aria-hidden="true" />
+      <Wallet size={19} weight={isActive('/money') ? 'fill' : 'regular'} aria-hidden="true" />
       <span>Money</span>
+    </a>
+
+    <a
+      href="/subs"
+      class="mobile-nav__item"
+      class:mobile-nav__item--active={isActive('/subs')}
+      aria-current={isActive('/subs') ? 'page' : undefined}
+    >
+      <Repeat size={19} weight={isActive('/subs') ? 'fill' : 'regular'} aria-hidden="true" />
+      <span>Subs</span>
+    </a>
+
+    <a
+      href="/goals"
+      class="mobile-nav__item"
+      class:mobile-nav__item--active={isActive('/goals')}
+      aria-current={isActive('/goals') ? 'page' : undefined}
+    >
+      <Target size={19} weight={isActive('/goals') ? 'fill' : 'regular'} aria-hidden="true" />
+      <span>Goals</span>
     </a>
 
     <button
@@ -170,7 +204,11 @@
       aria-expanded={moreOpen}
       onclick={() => (moreOpen = true)}
     >
-      <DotsThreeOutline size={20} weight={isMoreArea || moreOpen ? 'fill' : 'regular'} aria-hidden="true" />
+      <DotsThreeOutline
+        size={19}
+        weight={isMoreArea || moreOpen ? 'fill' : 'regular'}
+        aria-hidden="true"
+      />
       <span>More</span>
     </button>
   </nav>
@@ -178,14 +216,29 @@
 
 <Modal bind:open={moreOpen} title="More" maxWidth="420px">
   <div class="more-menu">
-    <a href="/settings" class="more-link" onclick={() => (moreOpen = false)}>
-      <GearSix size={20} weight="bold" aria-hidden="true" />
-      <span>Settings</span>
+    <a href="/stats" class="more-link" onclick={() => (moreOpen = false)}>
+      <ChartBar size={20} weight="bold" aria-hidden="true" />
+      <span>Stats</span>
+    </a>
+
+    <a href="/what-if" class="more-link" onclick={() => (moreOpen = false)}>
+      <Sparkle size={20} weight="bold" aria-hidden="true" />
+      <span>What if</span>
+    </a>
+
+    <a href="/calendar" class="more-link" onclick={() => (moreOpen = false)}>
+      <CalendarBlank size={20} weight="bold" aria-hidden="true" />
+      <span>Bill calendar</span>
     </a>
 
     <a href="/trash" class="more-link" onclick={() => (moreOpen = false)}>
       <Trash size={20} weight="bold" aria-hidden="true" />
       <span>Trash</span>
+    </a>
+
+    <a href="/settings" class="more-link" onclick={() => (moreOpen = false)}>
+      <GearSix size={20} weight="bold" aria-hidden="true" />
+      <span>Settings</span>
     </a>
 
     <div class="more-divider"></div>
@@ -220,7 +273,7 @@
 
   .desktop-header {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: 16px;
     padding: 20px 0 24px;
@@ -237,7 +290,8 @@
   .nav-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-self: center;
+    gap: 2px;
     padding: 5px;
     border-radius: var(--radius-pill);
     background-color: var(--card);
@@ -249,11 +303,12 @@
     align-items: center;
     justify-content: center;
     min-height: 40px;
-    padding: 0 20px;
+    padding: 0 18px;
     border-radius: var(--radius-pill);
     font-size: 0.9375rem;
     font-weight: 500;
     color: var(--muted);
+    white-space: nowrap;
     transition:
       background-color var(--dur-fast) var(--ease-out),
       color var(--dur-fast) var(--ease-out);
@@ -282,7 +337,7 @@
     justify-content: center;
     gap: 8px;
     min-height: var(--tap-min);
-    padding: 0 18px;
+    padding: 0 16px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
     background-color: var(--card);
@@ -310,9 +365,6 @@
     color: var(--ink);
     border-color: transparent;
   }
-  .header-btn--active:hover {
-    background-color: var(--lime-hover);
-  }
 
   .shell-main {
     flex: 1 1 auto;
@@ -331,7 +383,7 @@
   .more-menu {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   .more-link {
@@ -364,7 +416,7 @@
     background-color: var(--border-subtle);
   }
 
-  @media (max-width: 767px) {
+  @media (max-width: 960px) {
     .shell {
       padding: 0 16px;
     }
@@ -388,18 +440,17 @@
     }
 
     .shell-main {
-      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
     }
 
     .mobile-nav {
       position: fixed;
-      inset-inline: 12px;
-      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      inset-inline: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       z-index: 60;
-      display: flex;
-      align-items: center;
-      justify-content: space-around;
-      gap: 4px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 2px;
       padding: 6px;
       border-radius: var(--radius-pill);
       background-color: var(--card);
@@ -407,18 +458,18 @@
     }
 
     .mobile-nav__item {
-      flex: 1 1 0;
-      display: inline-flex;
+      display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      min-height: var(--tap-min);
-      padding: 0 12px;
+      gap: 2px;
+      min-height: 46px;
+      padding: 4px 2px;
       border: 0;
       border-radius: var(--radius-pill);
       background: transparent;
       color: var(--muted);
-      font-size: 0.875rem;
+      font-size: 0.72rem;
       font-weight: 600;
       cursor: pointer;
     }
