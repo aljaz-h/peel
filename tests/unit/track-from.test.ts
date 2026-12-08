@@ -308,10 +308,16 @@ describe('recurring rule track_from_date across Safe to spend, forecast, calenda
         createdAt
       );
 
-    // 2. Apply migration 0002 on the populated DB
-    for (const stmt of sql2.split('--> statement-breakpoint')) {
+    // 2. Apply migration 0002 (and subsequent migrations through 0003) on the populated DB
+    const sql3 = fs.readFileSync(path.resolve('drizzle/0003_bored_dragon_lord.sql'), 'utf-8');
+    sqlite.pragma('foreign_keys = OFF');
+    for (const stmt of [
+      ...sql2.split('--> statement-breakpoint'),
+      ...sql3.split('--> statement-breakpoint')
+    ]) {
       if (stmt.trim()) sqlite.exec(stmt);
     }
+    sqlite.pragma('foreign_keys = ON');
     ensureFtsSetup(sqlite);
     const db = drizzle(sqlite, { schema });
     const migratedHandle = { sqlite, db };

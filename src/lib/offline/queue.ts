@@ -8,8 +8,9 @@
 
 export interface QueuedTransactionPayload {
   clientId: string;
-  type: 'expense' | 'income' | 'transfer';
-  amountCents: number;
+  type: 'expense' | 'income' | 'transfer' | 'adjustment';
+  amountCents?: number;
+  signedAmountCents?: number;
   date: string;
   description: string;
   categoryId: string | null;

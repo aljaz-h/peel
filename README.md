@@ -50,9 +50,10 @@ tailscale serve --bg http://127.0.0.1:3000
 
 Set `ORIGIN=https://<machine>.<tailnet>.ts.net`, `SECURE_COOKIES=true`, and `TRUST_PROXY=true`, then restart with `docker compose up -d`.
 
-### Backup Passphrase Warning
+### Backup Passphrase & Pre-Migration Copies Warning
 
-Automatic encrypted backups (`/data/backups/peel-auto-YYYY-MM-DD.peelenc`) use `scrypt` + `AES-256-GCM` with `BACKUP_PASSPHRASE`. **Peel cannot recover your passphrase — losing `BACKUP_PASSPHRASE` means permanently losing the ability to decrypt those backups.** Store it safely offline in a password manager.
+- Automatic encrypted backups (`/data/backups/peel-auto-YYYY-MM-DD.peelenc`) use `scrypt` + `AES-256-GCM` with `BACKUP_PASSPHRASE`. **Peel cannot recover your passphrase — losing `BACKUP_PASSPHRASE` means permanently losing the ability to decrypt those backups.** Store it safely offline in a password manager.
+- **Pre-migration safety copies (`/data/backups/pre-migration-*.db`) are NOT encrypted.** Before running a new schema migration, Peel creates a consistent copy of `peel.db` using SQLite's Online Backup API and keeps only the last 5 copies. Protect your `/data` volume permissions accordingly.
 
 ---
 

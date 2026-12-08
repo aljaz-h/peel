@@ -7,6 +7,7 @@
   import EyeSlash from 'phosphor-svelte/lib/EyeSlash';
   import GearSix from 'phosphor-svelte/lib/GearSix';
   import House from 'phosphor-svelte/lib/House';
+  import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import Moon from 'phosphor-svelte/lib/Moon';
   import Repeat from 'phosphor-svelte/lib/Repeat';
   import SignOut from 'phosphor-svelte/lib/SignOut';
@@ -22,6 +23,7 @@
     countOfflineTransactions,
     flushOfflineQueue
   } from '#lib/offline/queue';
+  import { commandBar } from '#lib/stores/command-bar.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
 
   interface Props {
@@ -116,6 +118,16 @@
       <button
         type="button"
         class="header-btn header-btn--icon"
+        aria-label="Open command bar"
+        title="Command bar (Ctrl+K)"
+        onclick={() => commandBar.openModal()}
+      >
+        <MagnifyingGlass size={19} weight="bold" aria-hidden="true" />
+      </button>
+
+      <button
+        type="button"
+        class="header-btn header-btn--icon"
         class:header-btn--active={preferences.blurAmounts}
         aria-pressed={preferences.blurAmounts}
         aria-label={preferences.blurAmounts ? 'Show amounts' : 'Blur amounts'}
@@ -161,6 +173,15 @@
     </a>
 
     <div class="mobile-header__actions">
+      <button
+        type="button"
+        class="header-btn header-btn--icon"
+        aria-label="Open command bar"
+        onclick={() => commandBar.openModal()}
+      >
+        <MagnifyingGlass size={19} weight="bold" aria-hidden="true" />
+      </button>
+
       <button
         type="button"
         class="header-btn header-btn--icon"

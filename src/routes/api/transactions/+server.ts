@@ -8,37 +8,58 @@ import { createRecurringRule } from '#lib/server/queries/recurring';
 import {
   createTransaction,
   getQuickEntrySuggestions,
-  listTransactionsPage
+  listTransactionsPage,
+  lookupLastCategoryForDescription
 } from '#lib/server/queries/transactions';
 import type { RequestHandler } from './$types';
 
-const CreateTxSchema = z.object({
-  type: z.enum(['expense', 'income', 'transfer']),
-  amountCents: z.number().int().positive(),
-  date: z.string().refine(isValidIsoDate, 'Invalid date'),
-  description: z.string().trim().min(1, 'Enter a description.').max(200),
-  categoryId: z.string().nullable().optional(),
-  accountId: z.string().min(1, 'Select an account.'),
-  toAccountId: z.string().nullable().optional(),
-  notes: z.string().max(500).nullable().optional(),
-  clientId: z.string().max(128).nullable().optional(),
-  recurringRuleId: z.string().nullable().optional(),
-  recurringDueDate: z.string().refine(isValidIsoDate).nullable().optional(),
-  repeatMonthly: z.boolean().optional()
-});
+const CreateTxSchema = z
+  .object({
+    type: z.enum(['expense', 'income', 'transfer', 'adjustment']),
+    amountCents: z.number().int().positive().optional(),
+    signedAmountCents: z.number().int().refine((n) => n !== 0, 'Adjustment cannot be zero').optional(),
+    date: z.string().refine(isValidIsoDate, 'Invalid date'),
+    description: z.string().trim().min(1, 'Enter a description.').max(200),
+    categoryId: z.string().nullable().optional(),
+    accountId: z.string().min(1, 'Select an account.'),
+    toAccountId: z.string().nullable().optional(),
+    notes: z.string().max(500).nullable().optional(),
+    clientId: z.string().max(128).nullable().optional(),
+    recurringRuleId: z.string().nullable().optional(),
+    recurringDueDate: z.string().refine(isValidIsoDate).nullable().optional(),
+    repeatMonthly: z.boolean().optional()
+  })
+  .refine(
+    (d) =>
+      d.type === 'adjustment'
+        ? typeof d.signedAmountCents === 'number' && d.signedAmountCents !== 0
+        : typeof d.amountCents === 'number' && d.amountCents > 0,
+    'Provide a valid amount.'
+  );
 
 export const GET: RequestHandler = ({ locals, url }) => {
   const ownerId = locals.user!.id;
   const handle = getDbHandle();
 
-  if (url.searchParams.get('mode') === 'suggestions') {
+  const mode = url.searchParams.get('mode');
+  if (mode === 'suggestions') {
     const suggestions = getQuickEntrySuggestions(handle, ownerId, 40);
     return json({ suggestions });
   }
 
+  if (mode === 'autocat') {
+    const name = url.searchParams.get('name') ?? '';
+    const txType = url.searchParams.get('type') === 'income' ? 'income' : 'expense';
+    const match = lookupLastCategoryForDescription(handle, ownerId, name, txType);
+    return json({ match });
+  }
+
   const typeParam = url.searchParams.get('type') ?? 'all';
   const type =
-    typeParam === 'income' || typeParam === 'expense' || typeParam === 'transfer'
+    typeParam === 'income' ||
+    typeParam === 'expense' ||
+    typeParam === 'transfer' ||
+    typeParam === 'adjustment'
       ? typeParam
       : 'all';
 
@@ -98,7 +119,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     let recurringRuleId = parsed.data.recurringRuleId ?? null;
     let recurringDueDate = parsed.data.recurringDueDate ?? null;
 
-    if (parsed.data.repeatMonthly && !recurringRuleId && parsed.data.type !== 'transfer') {
+    if (
+      parsed.data.repeatMonthly &&
+      !recurringRuleId &&
+      parsed.data.type !== 'transfer' &&
+      parsed.data.type !== 'adjustment' &&
+      parsed.data.amountCents
+    ) {
       recurringRuleId = createRecurringRule(handle, ownerId, {
         name: parsed.data.description,
         kind: parsed.data.type === 'income' ? 'income' : 'bill',

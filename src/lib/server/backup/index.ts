@@ -7,6 +7,7 @@ import type { DatabaseHandle } from '../db';
 import {
   accounts,
   categories,
+  favorites,
   goalContributions,
   goals,
   recurringOccurrenceOverrides,
@@ -103,7 +104,7 @@ const BackupTransactionSchema = z
   .object({
     id: z.string().min(1).max(128),
     clientId: z.string().nullable(),
-    type: z.enum(['expense', 'income', 'transfer']),
+    type: z.enum(['expense', 'income', 'transfer', 'adjustment']),
     signedAmountCents: z.number().int(),
     transferGroupId: z.string().nullable(),
     date: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD date'),
@@ -122,9 +123,23 @@ const BackupTransactionSchema = z
     (t) =>
       (t.type === 'expense' && t.signedAmountCents < 0) ||
       (t.type === 'income' && t.signedAmountCents > 0) ||
-      (t.type === 'transfer' && t.signedAmountCents !== 0),
+      (t.type === 'transfer' && t.signedAmountCents !== 0) ||
+      (t.type === 'adjustment' && t.signedAmountCents !== 0),
     'Transaction sign does not match type'
   );
+
+const BackupFavoriteSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  type: z.enum(['expense', 'income']),
+  amountCents: z.number().int().positive(),
+  categoryId: z.string().nullable(),
+  accountId: z.string().min(1),
+  notes: z.string().nullable(),
+  sortOrder: z.number().int(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int()
+});
 
 const BackupGoalSchema = z.object({
   id: z.string().min(1).max(128),
@@ -163,7 +178,8 @@ export const PeelBackupSchema = z.object({
   recurringPriceHistory: z.array(BackupPriceHistorySchema).optional(),
   recurringOccurrenceOverrides: z.array(BackupOverrideSchema).optional(),
   goals: z.array(BackupGoalSchema).optional(),
-  goalContributions: z.array(BackupGoalContributionSchema).optional()
+  goalContributions: z.array(BackupGoalContributionSchema).optional(),
+  favorites: z.array(BackupFavoriteSchema).optional()
 });
 
 export type PeelBackupPayload = z.infer<typeof PeelBackupSchema>;
@@ -319,6 +335,23 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(goalContributions.ownerId, ownerId))
     .all();
 
+  const ownerFavorites = handle.db
+    .select({
+      id: favorites.id,
+      name: favorites.name,
+      type: favorites.type,
+      amountCents: favorites.amountCents,
+      categoryId: favorites.categoryId,
+      accountId: favorites.accountId,
+      notes: favorites.notes,
+      sortOrder: favorites.sortOrder,
+      createdAt: favorites.createdAt,
+      updatedAt: favorites.updatedAt
+    })
+    .from(favorites)
+    .where(eq(favorites.ownerId, ownerId))
+    .all();
+
   return {
     format: 'peel-backup-v2',
     exportedAt: new Date().toISOString(),
@@ -344,7 +377,8 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     recurringOccurrenceOverrides: ownerOverrides,
     transactions: ownerTransactions,
     goals: ownerGoals,
-    goalContributions: ownerGoalContribs
+    goalContributions: ownerGoalContribs,
+    favorites: ownerFavorites
   };
 }
 
@@ -365,6 +399,7 @@ export function restoreOwnerBackup(
   const overridesList = parsed.recurringOccurrenceOverrides ?? [];
   const goalsList = parsed.goals ?? [];
   const contribsList = parsed.goalContributions ?? [];
+  const favoritesList = parsed.favorites ?? [];
 
   // Verify foreign key references inside the backup payload before mutating anything
   const accountIds = new Set(parsed.accounts.map((a) => a.id));
@@ -417,6 +452,14 @@ export function restoreOwnerBackup(
       );
     }
   }
+  for (const fav of favoritesList) {
+    if (!accountIds.has(fav.accountId)) {
+      throw new Error(`Backup favorite references missing account ID: ${fav.accountId}`);
+    }
+    if (fav.categoryId !== null && !categoryIds.has(fav.categoryId)) {
+      throw new Error(`Backup favorite references missing category ID: ${fav.categoryId}`);
+    }
+  }
 
   // Remap IDs to fresh UUIDs so restoring cannot collide with another owner's PKs
   const acctMap = new Map<string, string>();
@@ -436,6 +479,7 @@ export function restoreOwnerBackup(
     // Clear current owner's ledger data (triggers keep transactions_fts in sync)
     handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
+    handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();
     handle.db
       .delete(recurringOccurrenceOverrides)
       .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))
@@ -660,6 +704,25 @@ export function restoreOwnerBackup(
         })
         .run();
     }
+
+    for (const fav of favoritesList) {
+      handle.db
+        .insert(favorites)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          name: fav.name,
+          type: fav.type,
+          amountCents: fav.amountCents,
+          categoryId: fav.categoryId ? catMap.get(fav.categoryId)! : null,
+          accountId: acctMap.get(fav.accountId)!,
+          notes: fav.notes,
+          sortOrder: fav.sortOrder,
+          createdAt: fav.createdAt,
+          updatedAt: fav.updatedAt
+        })
+        .run();
+    }
   });
 
   runRestore();
@@ -678,6 +741,7 @@ export function deleteAllOwnerData(handle: DatabaseHandle, ownerId: string): voi
   const tx = handle.sqlite.transaction(() => {
     handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
+    handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();
     handle.db
       .delete(recurringOccurrenceOverrides)
       .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))

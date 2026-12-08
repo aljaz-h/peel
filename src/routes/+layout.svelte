@@ -7,9 +7,12 @@
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
+  import BalanceCheckModal from '#lib/components/features/BalanceCheckModal.svelte';
+  import CommandBar from '#lib/components/features/CommandBar.svelte';
   import AppShell from '#lib/components/layout/AppShell.svelte';
   import { ToastHost, showToast } from '#lib/components/ui';
   import { clearFinancialPageCaches, flushOfflineQueue } from '#lib/offline/queue';
+  import { commandBar } from '#lib/stores/command-bar.svelte';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
   import type { LayoutData } from './$types';
 
@@ -51,6 +54,14 @@
     }
   });
 
+  function onGlobalKeyDown(event: KeyboardEvent) {
+    if (!data.user) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      commandBar.toggle();
+    }
+  }
+
   onMount(() => {
     function onStorage(event: StorageEvent) {
       if (event.key === 'peel_theme') {
@@ -82,6 +93,8 @@
   });
 </script>
 
+<svelte:window onkeydown={onGlobalKeyDown} />
+
 {#if data.user}
   <AppShell>
     {@render children()}
@@ -89,6 +102,14 @@
   <AddExpenseModal
     accounts={data.accounts}
     categories={data.categories}
+    favorites={data.favorites}
+    today={data.today}
+  />
+  <BalanceCheckModal accounts={data.accounts} today={data.today} />
+  <CommandBar
+    accounts={data.accounts}
+    categories={data.categories}
+    favorites={data.favorites}
     today={data.today}
   />
 {:else}

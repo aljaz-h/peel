@@ -7,7 +7,7 @@ import type { DatabaseHandle } from '../db';
 import { accounts, categories, transactions } from '../db/schema';
 import { getSpendableBalanceCents } from './accounts';
 
-export type TransactionType = 'expense' | 'income' | 'transfer';
+export type TransactionType = 'expense' | 'income' | 'transfer' | 'adjustment';
 
 export interface TransactionCursor {
   date: string;
@@ -15,7 +15,7 @@ export interface TransactionCursor {
 }
 
 export interface TransactionFilter {
-  type?: 'all' | 'income' | 'expense' | 'transfer';
+  type?: 'all' | 'income' | 'expense' | 'transfer' | 'adjustment';
   categoryId?: string | null;
   accountId?: string | null;
   month?: string | null; // YYYY-MM or 'all'
@@ -297,9 +297,44 @@ export function getQuickEntrySuggestions(
     .slice(0, limit);
 }
 
+/**
+ * Looks up the category most recently used for the exact same normalized description
+ * and transaction type. Uses expression index `idx_tx_owner_desc_cat` for sub-ms
+ * lookups even at 500,000+ rows.
+ */
+export function lookupLastCategoryForDescription(
+  handle: DatabaseHandle,
+  ownerId: string,
+  description: string,
+  type: 'expense' | 'income'
+): { categoryId: string; categoryName: string } | null {
+  const clean = description.trim();
+  if (!clean) return null;
+
+  const row = handle.sqlite
+    .prepare(
+      `SELECT t.category_id AS categoryId, c.name AS categoryName
+       FROM transactions t
+       JOIN categories c ON c.id = t.category_id AND c.archived_at IS NULL AND c.kind = ?
+       WHERE t.owner_id = ?
+         AND t.deleted_at IS NULL
+         AND lower(t.description) = lower(?)
+         AND t.type = ?
+         AND t.category_id IS NOT NULL
+       ORDER BY t.date DESC, t.created_at DESC
+       LIMIT 1`
+    )
+    .get(type, ownerId, clean, type) as
+    | { categoryId: string; categoryName: string }
+    | undefined;
+
+  return row ?? null;
+}
+
 export interface CreateTransactionInput {
   type: TransactionType;
-  amountCents: number; // positive integer cents
+  amountCents?: number; // positive integer cents (for expense, income, transfer)
+  signedAmountCents?: number; // signed non-zero integer cents (for adjustment)
   date: string;
   description: string;
   categoryId?: string | null;
@@ -316,10 +351,29 @@ export function createTransaction(
   ownerId: string,
   input: CreateTransactionInput
 ): { id: string; deduplicated: boolean } {
-  assertIntegerCents(input.amountCents, 'amountCents');
-  if (input.amountCents <= 0) {
-    throw new RangeError('amountCents must be positive');
+  let resolvedSignedCents: number;
+  if (input.type === 'adjustment') {
+    const raw = input.signedAmountCents;
+    if (raw === undefined) {
+      throw new RangeError('signedAmountCents is required for adjustments');
+    }
+    assertIntegerCents(raw, 'signedAmountCents');
+    if (raw === 0) {
+      throw new RangeError('adjustment signedAmountCents must be non-zero');
+    }
+    resolvedSignedCents = raw;
+  } else {
+    const amt = input.amountCents;
+    if (amt === undefined) {
+      throw new RangeError('amountCents is required');
+    }
+    assertIntegerCents(amt, 'amountCents');
+    if (amt <= 0) {
+      throw new RangeError('amountCents must be positive');
+    }
+    resolvedSignedCents = input.type === 'expense' ? -amt : amt;
   }
+
   if (!isValidIsoDate(input.date)) {
     throw new RangeError('Invalid date');
   }
@@ -374,7 +428,7 @@ export function createTransaction(
             ownerId,
             clientId: input.clientId ?? null,
             type: 'transfer',
-            signedAmountCents: -input.amountCents,
+            signedAmountCents: -Math.abs(resolvedSignedCents),
             transferGroupId: groupId,
             date: input.date,
             description: desc,
@@ -389,7 +443,7 @@ export function createTransaction(
             ownerId,
             clientId: null,
             type: 'transfer',
-            signedAmountCents: input.amountCents,
+            signedAmountCents: Math.abs(resolvedSignedCents),
             transferGroupId: groupId,
             date: input.date,
             description: desc,
@@ -407,7 +461,7 @@ export function createTransaction(
   }
 
   let validCategoryId: string | null = null;
-  if (input.categoryId) {
+  if (input.type !== 'adjustment' && input.categoryId) {
     const cat = handle.db
       .select({ id: categories.id })
       .from(categories)
@@ -421,7 +475,9 @@ export function createTransaction(
 
   const now = Date.now();
   const id = randomUUID();
-  const signedAmountCents = input.type === 'expense' ? -input.amountCents : input.amountCents;
+  const signedAmountCents = resolvedSignedCents;
+  const description =
+    input.description.trim() || (input.type === 'adjustment' ? 'Balance adjustment' : '');
 
   handle.db
     .insert(transactions)
@@ -433,7 +489,7 @@ export function createTransaction(
       signedAmountCents,
       transferGroupId: null,
       date: input.date,
-      description: input.description.trim(),
+      description,
       categoryId: validCategoryId,
       accountId: input.accountId,
       recurringRuleId: input.recurringRuleId ?? null,

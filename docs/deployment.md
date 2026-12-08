@@ -64,7 +64,8 @@ Caddy provisions automatic Let's Encrypt TLS certificates and forwards `X-Forwar
 
 ---
 
-## Secrets & Backup Passphrase Warning
+## Secrets, Backups & Pre-Migration Copies Warning
 
 - **`SECRETS_KEY`** encrypts stored integration secrets (such as SMTP passwords) at rest using AES-256-GCM. Back it up securely alongside your `.env`.
-- **`BACKUP_PASSPHRASE`** (used for automatic encrypted backups in Phase 5) is never recoverable by Peel. **Losing your backup passphrase permanently means losing the ability to decrypt those encrypted backups.** Store it safely offline (for example, in a password manager).
+- **`BACKUP_PASSPHRASE`** (used for automatic encrypted backups) is never recoverable by Peel. **Losing your backup passphrase permanently means losing the ability to decrypt those encrypted backups.** Store it safely offline (for example, in a password manager).
+- **Pre-migration SQLite copies are NOT encrypted:** Before applying any pending database migration on startup, Peel creates a consistent point-in-time copy of `peel.db` inside `/data/backups/pre-migration-<timestamp>-<migration>.db` using SQLite's Online Backup API and automatically retains only the 5 most recent copies. Because these are raw, **unencrypted** SQLite database files (matching `peel.db`), ensure your `/data` volume has strict host filesystem permissions and full-disk encryption if needed.

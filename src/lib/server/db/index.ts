@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -14,6 +15,109 @@ export interface DatabaseHandle {
 }
 
 const MIGRATIONS_FOLDER = path.resolve(process.cwd(), 'drizzle');
+export const PRE_MIGRATION_BACKUP_RETENTION = 5;
+
+interface JournalEntry {
+  idx: number;
+  when: number;
+  tag: string;
+}
+
+/**
+ * Checks whether an existing SQLite database has pending Drizzle migrations.
+ * Returns the latest pending migration tag, or null if up to date / fresh empty DB.
+ */
+export function getPendingMigrationTag(
+  sqlite: Database.Database,
+  migrationsFolder: string = MIGRATIONS_FOLDER
+): string | null {
+  const journalPath = path.join(migrationsFolder, 'meta', '_journal.json');
+  if (!fs.existsSync(journalPath)) return null;
+
+  const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+    entries?: JournalEntry[];
+  };
+  const entries = journal.entries ?? [];
+  if (entries.length === 0) return null;
+
+  // Brand-new empty DB (no user tables yet) does not need a pre-migration backup
+  const existingTable = sqlite
+    .prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1`
+    )
+    .get() as { name: string } | undefined;
+  if (!existingTable) return null;
+
+  const hasMigrationsTable = sqlite
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`)
+    .get();
+  if (!hasMigrationsTable) {
+    return entries[entries.length - 1]!.tag;
+  }
+
+  const lastApplied = sqlite
+    .prepare(`SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1`)
+    .get() as { created_at: number } | undefined;
+
+  const lastWhen = lastApplied ? Number(lastApplied.created_at) : -1;
+  const pending = entries.filter((e) => e.when > lastWhen);
+  return pending.length > 0 ? pending[pending.length - 1]!.tag : null;
+}
+
+/**
+ * Creates a consistent snapshot of `srcPath` at `destPath` using SQLite's native
+ * Online Backup API (`better-sqlite3` `db.backup()`), safe even in WAL mode.
+ *
+ * NOTE: Pre-migration copies are unencrypted SQLite database files kept locally
+ * under `<dbDir>/backups/` for quick rollback if a schema upgrade fails.
+ */
+export function createSqliteBackupSync(srcPath: string, destPath: string): void {
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const script = `
+    const Database = require('better-sqlite3');
+    const src = new Database(process.env.PEEL_BACKUP_SRC, { readonly: true });
+    src.backup(process.env.PEEL_BACKUP_DEST)
+      .then(() => { src.close(); })
+      .catch((err) => { try { src.close(); } catch {} console.error(err); process.exit(1); });
+  `;
+  execFileSync(process.execPath, ['-e', script], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PEEL_BACKUP_SRC: srcPath,
+      PEEL_BACKUP_DEST: destPath
+    },
+    stdio: 'pipe'
+  });
+}
+
+export function createPreMigrationBackup(
+  databasePath: string,
+  tag: string,
+  keepCount: number = PRE_MIGRATION_BACKUP_RETENTION
+): string {
+  const backupDir = path.join(path.dirname(databasePath), 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const safeTag = tag.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const fileName = `pre-migration-${stamp}-${safeTag}.db`;
+  const destPath = path.join(backupDir, fileName);
+
+  createSqliteBackupSync(databasePath, destPath);
+
+  // Prune older pre-migration copies beyond retention limit
+  const files = fs
+    .readdirSync(backupDir)
+    .filter((f) => f.startsWith('pre-migration-') && f.endsWith('.db'))
+    .sort()
+    .reverse();
+
+  for (const old of files.slice(Math.max(1, keepCount))) {
+    fs.rmSync(path.join(backupDir, old), { force: true });
+  }
+
+  return destPath;
+}
 
 /**
  * Ensures owner-scoped FTS5 virtual table and sync triggers exist.
@@ -54,7 +158,11 @@ export function ensureFtsSetup(sqlite: Database.Database): void {
   `);
 }
 
-export function createDatabase(databasePath: string): DatabaseHandle {
+export function createDatabase(
+  databasePath: string,
+  options?: { migrationsFolder?: string }
+): DatabaseHandle {
+  const migrationsFolder = options?.migrationsFolder ?? MIGRATIONS_FOLDER;
   if (databasePath !== ':memory:') {
     fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   }
@@ -68,10 +176,37 @@ export function createDatabase(databasePath: string): DatabaseHandle {
 
   const db = drizzle(sqlite, { schema });
 
-  if (fs.existsSync(MIGRATIONS_FOLDER)) {
-    migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  try {
+    if (fs.existsSync(migrationsFolder)) {
+      const pendingTag = getPendingMigrationTag(sqlite, migrationsFolder);
+      if (pendingTag && databasePath !== ':memory:' && fs.existsSync(databasePath)) {
+        createPreMigrationBackup(databasePath, pendingTag);
+      }
+
+      // Disable foreign keys outside Drizzle's BEGIN..COMMIT so SQLite table rebuilds
+      // (e.g. migration 0003 updating CHECK constraints on transactions) succeed when
+      // child tables reference transactions(id), then immediately re-enable and verify FKs.
+      sqlite.pragma('foreign_keys = OFF');
+      try {
+        migrate(db, { migrationsFolder });
+      } finally {
+        sqlite.pragma('foreign_keys = ON');
+      }
+
+      const fkErrors = sqlite.pragma('foreign_key_check') as unknown[];
+      if (fkErrors.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration: ${JSON.stringify(fkErrors)}`);
+      }
+    }
+    ensureFtsSetup(sqlite);
+  } catch (err) {
+    try {
+      sqlite.close();
+    } catch {
+      // ignore close errors
+    }
+    throw err;
   }
-  ensureFtsSetup(sqlite);
 
   return { sqlite, db };
 }

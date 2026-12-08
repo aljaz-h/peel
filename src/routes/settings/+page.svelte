@@ -4,6 +4,7 @@
   import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
+  import Scales from 'phosphor-svelte/lib/Scales';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
   import { flip } from 'svelte/animate';
@@ -27,6 +28,7 @@
   } from '#lib/offline/queue';
   import type { AccountType, AccountWithBalance } from '#lib/server/queries/accounts';
   import type { CategoryRecord } from '#lib/server/queries/categories';
+  import { balanceCheckModal } from '#lib/stores/balance-check.svelte';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
   import type { ActionData, PageData } from './$types';
 
@@ -537,6 +539,18 @@
             </div>
 
             <div class="item-row__actions">
+              {#if !acct.archivedAt}
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Check balance for {acct.name}"
+                  title="Balance check"
+                  onclick={() => balanceCheckModal.openModal(acct.id)}
+                >
+                  <Scales size={18} weight="bold" aria-hidden="true" />
+                </button>
+              {/if}
+
               <button
                 type="button"
                 class="icon-btn"

@@ -12,6 +12,7 @@
     showToast,
     showUndoToast
   } from '#lib/components/ui';
+  import FavoritesBar from '#lib/components/features/FavoritesBar.svelte';
   import { formatShortDate } from '#lib/domain/dates';
   import { formatCents, parseMoneyToCents } from '#lib/domain/money';
   import {
@@ -21,6 +22,7 @@
   } from '#lib/domain/quick-entry';
   import type { UnpaidBillMatch } from '#lib/domain/recurrence';
   import { enqueueOfflineTransaction } from '#lib/offline/queue';
+  import type { FavoriteRecord } from '#lib/server/queries/favorites';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
 
@@ -38,10 +40,11 @@
   interface Props {
     accounts: readonly SimpleAccount[];
     categories: readonly SimpleCategory[];
+    favorites?: readonly FavoriteRecord[];
     today: string;
   }
 
-  let { accounts, categories, today }: Props = $props();
+  let { accounts, categories, favorites = [], today }: Props = $props();
 
   let txType = $state<'expense' | 'income' | 'transfer'>('expense');
   let quickEntry = $state('');
@@ -57,6 +60,10 @@
   let errorMsg = $state<string | null>(null);
   let saving = $state(false);
   let history = $state<HistorySuggestion[]>([]);
+  let manualCategoryPicked = $state(false);
+  let autoPickedCategory = $state(false);
+  let autoCatTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoCatRequestSeq = 0;
 
   const currency = $derived(getCurrencyOption(preferences.currencyCode));
   const isEditing = $derived(quickAddModal.editing !== null);
@@ -90,7 +97,14 @@
 
   function resetForm() {
     const editing = quickAddModal.editing;
+    const prefill = quickAddModal.prefill;
     errorMsg = null;
+    manualCategoryPicked = false;
+    autoPickedCategory = false;
+    if (autoCatTimer) {
+      clearTimeout(autoCatTimer);
+      autoCatTimer = null;
+    }
     if (editing) {
       txType = editing.type;
       quickEntry = '';
@@ -104,18 +118,81 @@
       return;
     }
 
-    txType = 'expense';
+    const nextType = prefill?.type ?? 'expense';
+    txType = nextType;
     quickEntry = '';
-    amountStr = '';
-    description = '';
-    const defaultExpCat = categories.find((c) => c.kind === 'expense');
-    categoryId = defaultExpCat?.id ?? null;
+    amountStr =
+      prefill?.amountCents && prefill.amountCents > 0
+        ? (prefill.amountCents / 100).toFixed(2)
+        : '';
+    description = prefill?.description ?? '';
+    const defaultCat = categories.find((c) => c.kind === nextType);
+    if (prefill?.categoryId && categories.some((c) => c.id === prefill.categoryId)) {
+      categoryId = prefill.categoryId;
+      manualCategoryPicked = true;
+    } else {
+      categoryId = defaultCat?.id ?? null;
+    }
     date = today;
-    accountId = accounts[0]?.id ?? '';
+    accountId =
+      prefill?.accountId && accounts.some((a) => a.id === prefill.accountId)
+        ? prefill.accountId
+        : (accounts[0]?.id ?? '');
     toAccountId = accounts[1]?.id ?? accounts[0]?.id ?? '';
     notes = '';
     repeatMonthly = false;
     billMatchPrompt = null;
+  }
+
+  function applyAutoCategoryFromName(rawName: string, currentType: 'expense' | 'income' | 'transfer') {
+    if (isEditing || currentType === 'transfer' || manualCategoryPicked) return;
+    const trimmed = rawName.trim();
+    if (!trimmed) {
+      autoPickedCategory = false;
+      return;
+    }
+
+    const normalized = trimmed.toLowerCase();
+    const eligibleIds = new Set(
+      categories.filter((c) => c.kind === currentType).map((c) => c.id)
+    );
+
+    // 1. Instant in-memory lookup (works offline too)
+    const localMatch = history.find(
+      (h) =>
+        h.type === currentType &&
+        h.description.trim().toLowerCase() === normalized &&
+        h.categoryId &&
+        eligibleIds.has(h.categoryId)
+    );
+    if (localMatch?.categoryId) {
+      categoryId = localMatch.categoryId;
+      autoPickedCategory = true;
+    }
+
+    // 2. Authoritative server lookup (most recent across full DB history via idx_tx_owner_desc_cat)
+    if (autoCatTimer) clearTimeout(autoCatTimer);
+    const seq = ++autoCatRequestSeq;
+    autoCatTimer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          mode: 'autocat',
+          name: trimmed,
+          type: currentType
+        });
+        const res = await fetch(`/api/transactions?${params.toString()}`);
+        if (!res.ok || seq !== autoCatRequestSeq || manualCategoryPicked) return;
+        const body = (await res.json()) as { categoryId: string | null };
+        if (body.categoryId && eligibleIds.has(body.categoryId)) {
+          categoryId = body.categoryId;
+          autoPickedCategory = true;
+        } else if (!localMatch) {
+          autoPickedCategory = false;
+        }
+      } catch {
+        // Offline: keep localMatch if any
+      }
+    }, 160);
   }
 
   $effect(() => {
@@ -132,10 +209,15 @@
 
   function handleTypeChange(next: 'expense' | 'income' | 'transfer') {
     txType = next;
+    manualCategoryPicked = false;
+    autoPickedCategory = false;
     if (next !== 'transfer') {
       const matching = categories.filter((c) => c.kind === next);
       if (!matching.some((c) => c.id === categoryId)) {
         categoryId = matching[0]?.id ?? null;
+      }
+      if (description.trim()) {
+        applyAutoCategoryFromName(description, next);
       }
     }
   }
@@ -150,6 +232,7 @@
     }
     if (parsed.description) {
       description = parsed.description;
+      applyAutoCategoryFromName(parsed.description, txType);
     }
   }
 
@@ -158,7 +241,11 @@
     if (!amountStr.trim()) {
       amountStr = (item.lastAmountCents / 100).toFixed(2);
     }
-    if (item.categoryId) categoryId = item.categoryId;
+    if (item.categoryId) {
+      categoryId = item.categoryId;
+      autoPickedCategory = true;
+      manualCategoryPicked = false;
+    }
     if (accounts.some((a) => a.id === item.accountId)) {
       accountId = item.accountId;
     }
@@ -294,6 +381,8 @@
           amountStr = '';
           description = '';
           notes = '';
+          manualCategoryPicked = false;
+          autoPickedCategory = false;
         } else {
           quickAddModal.close();
         }
@@ -332,6 +421,8 @@
         amountStr = '';
         description = '';
         notes = '';
+        manualCategoryPicked = false;
+        autoPickedCategory = false;
       } else {
         quickAddModal.close();
       }
@@ -359,6 +450,20 @@
       void submit(false);
     }}
   >
+    {#if !isEditing && favorites.length > 0}
+      <div class="fav-section">
+        <span class="block-label">Favorites (one tap)</span>
+        <FavoritesBar
+          {favorites}
+          {accounts}
+          {categories}
+          {today}
+          compact
+          onlogged={() => quickAddModal.close()}
+        />
+      </div>
+    {/if}
+
     <SegmentedControl
       ariaLabel="Entry type"
       options={typeOptions}
@@ -421,6 +526,7 @@
         bind:value={description}
         placeholder={txType === 'income' ? 'Paycheck' : txType === 'transfer' ? 'Transfer' : 'Lunch'}
         required={txType !== 'transfer'}
+        oninput={() => applyAutoCategoryFromName(description, txType)}
       />
     </div>
 
@@ -432,12 +538,19 @@
             <Chip
               interactive
               selected={categoryId === cat.id}
-              onclick={() => (categoryId = cat.id)}
+              onclick={() => {
+                categoryId = cat.id;
+                manualCategoryPicked = true;
+                autoPickedCategory = false;
+              }}
             >
               {cat.name}
             </Chip>
           {/each}
         </div>
+        {#if autoPickedCategory}
+          <p class="autocat-hint">Picked from last time. Tap to change.</p>
+        {/if}
       </div>
     {/if}
 
@@ -535,6 +648,17 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  .fav-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .autocat-hint {
+    font-size: 0.8125rem;
+    color: var(--muted);
   }
 
   .quick-block {

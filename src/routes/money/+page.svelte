@@ -2,9 +2,11 @@
   import { goto, invalidateAll } from '$app/navigation';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
+  import Scales from 'phosphor-svelte/lib/Scales';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { APP_NAME } from '#lib/config';
   import CsvImportModal from '#lib/components/features/CsvImportModal.svelte';
+  import FavoritesBar from '#lib/components/features/FavoritesBar.svelte';
   import {
     Button,
     Chip,
@@ -18,6 +20,7 @@
   } from '#lib/components/ui';
   import { formatShortDate } from '#lib/domain/dates';
   import type { TransactionCursor, TransactionRow } from '#lib/server/queries/transactions';
+  import { balanceCheckModal } from '#lib/stores/balance-check.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { PageData } from './$types';
@@ -170,6 +173,10 @@
   <div class="page-head">
     <h1>Money in, money out</h1>
     <div class="page-head__actions">
+      <Button variant="secondary" onclick={() => balanceCheckModal.openModal()}>
+        <Scales size={17} weight="bold" aria-hidden="true" />
+        <span>Balance check</span>
+      </Button>
       <Button variant="secondary" onclick={() => (importModalOpen = true)}>Import CSV</Button>
       <Button variant="primary" onclick={() => quickAddModal.openNew()}>
         <Plus size={18} weight="bold" aria-hidden="true" />
@@ -233,6 +240,20 @@
       <p class="kpi-card__sub kpi-card__sub--ink">safe to spend</p>
     </section>
   </div>
+
+  <!-- Favorites quick-tap row -->
+  <section class="peel-card favorites-card" aria-label="Favorites">
+    <div class="favorites-card__head">
+      <span class="favorites-card__title">Favorites</span>
+      <span class="favorites-card__hint">One tap to log, with Undo</span>
+    </div>
+    <FavoritesBar
+      favorites={data.favorites}
+      accounts={data.accounts}
+      categories={data.categories}
+      today={data.today}
+    />
+  </section>
 
   <!-- Transactions Card -->
   <section class="peel-card ledger-card" aria-label="Transactions">
@@ -313,6 +334,8 @@
             <td data-label="Category">
               {#if row.type === 'transfer'}
                 <Chip tone="sky">Transfer</Chip>
+              {:else if row.type === 'adjustment'}
+                <Chip tone="neutral">Adjustment</Chip>
               {:else if row.categoryName}
                 <Chip tone={row.type === 'income' ? 'lime' : 'neutral'}>{row.categoryName}</Chip>
               {:else}
@@ -335,7 +358,7 @@
             </td>
             <td class="cell-actions">
               <div class="row-actions">
-                {#if row.type !== 'transfer'}
+                {#if row.type !== 'transfer' && row.type !== 'adjustment'}
                   <button
                     type="button"
                     class="row-icon-btn"
@@ -403,7 +426,33 @@
 
   .page-head__actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
+  }
+
+  .favorites-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 24px;
+  }
+
+  .favorites-card__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .favorites-card__title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .favorites-card__hint {
+    font-size: 0.8125rem;
+    color: var(--muted);
   }
 
   .kpi-grid {

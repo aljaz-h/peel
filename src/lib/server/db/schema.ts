@@ -225,7 +225,7 @@ export const transactions = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     clientId: text('client_id'),
-    type: text('type', { enum: ['expense', 'income', 'transfer'] }).notNull(),
+    type: text('type', { enum: ['expense', 'income', 'transfer', 'adjustment'] }).notNull(),
     signedAmountCents: integer('signed_amount_cents').notNull(),
     transferGroupId: text('transfer_group_id'),
     date: text('date').notNull(), // YYYY-MM-DD in user timezone
@@ -247,7 +247,7 @@ export const transactions = sqliteTable(
   (table) => [
     check(
       'chk_transactions_amount_sign',
-      sql`(type = 'expense' AND signed_amount_cents < 0) OR (type = 'income' AND signed_amount_cents > 0) OR (type = 'transfer' AND signed_amount_cents != 0)`
+      sql`(type = 'expense' AND signed_amount_cents < 0) OR (type = 'income' AND signed_amount_cents > 0) OR (type = 'transfer' AND signed_amount_cents != 0) OR (type = 'adjustment' AND signed_amount_cents != 0)`
     ),
     index('idx_tx_owner_date_id').on(table.ownerId, table.deletedAt, table.date, table.id),
     index('idx_tx_owner_account_balance').on(
@@ -262,6 +262,12 @@ export const transactions = sqliteTable(
       table.categoryId,
       table.date
     ),
+    index('idx_tx_owner_desc_cat').on(
+      table.ownerId,
+      table.deletedAt,
+      sql`lower(${table.description})`,
+      table.date
+    ),
     uniqueIndex('idx_tx_owner_client_id')
       .on(table.ownerId, table.clientId)
       .where(sql`${table.clientId} IS NOT NULL`),
@@ -271,6 +277,33 @@ export const transactions = sqliteTable(
     index('idx_tx_owner_import_hash')
       .on(table.ownerId, table.importHash)
       .where(sql`${table.importHash} IS NOT NULL`)
+  ]
+);
+
+export const favorites = sqliteTable(
+  'favorites',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    type: text('type', { enum: ['expense', 'income'] })
+      .notNull()
+      .default('expense'),
+    amountCents: integer('amount_cents').notNull(),
+    categoryId: text('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'restrict' }),
+    notes: text('notes'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    check('chk_favorites_amount_positive', sql`amount_cents > 0`),
+    index('idx_favorites_owner_sort').on(table.ownerId, table.sortOrder)
   ]
 );
 
