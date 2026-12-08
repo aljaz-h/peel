@@ -1,0 +1,918 @@
+<script lang="ts">
+  import { enhance } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
+  import CalendarBlank from 'phosphor-svelte/lib/CalendarBlank';
+  import Check from 'phosphor-svelte/lib/Check';
+  import ClockCounterClockwise from 'phosphor-svelte/lib/ClockCounterClockwise';
+  import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Plus from 'phosphor-svelte/lib/Plus';
+  import Trash from 'phosphor-svelte/lib/Trash';
+  import { APP_NAME } from '#lib/config';
+  import {
+    Button,
+    Chip,
+    EmptyState,
+    Field,
+    Modal,
+    MoneyAmount,
+    SegmentedControl,
+    Select,
+    Switch,
+    Table,
+    showToast
+  } from '#lib/components/ui';
+  import { diffDays, formatShortDate } from '#lib/domain/dates';
+  import type { RecurrenceFrequency, RecurringKind, RecurringStatus } from '#lib/domain/recurrence';
+  import type { EnrichedRecurringRule } from '#lib/server/queries/recurring';
+  import { preferences } from '#lib/stores/preferences.svelte';
+  import type { ActionData, PageData } from './$types';
+
+  interface Props {
+    data: PageData;
+    form: ActionData;
+  }
+
+  let { data, form }: Props = $props();
+
+  let kindFilter = $state<'all' | 'subscription' | 'bill' | 'income'>('all');
+  let modalOpen = $state(false);
+  let editing = $state<EnrichedRecurringRule | null>(null);
+  let historyModalRule = $state<EnrichedRecurringRule | null>(null);
+  let moveModalRule = $state<EnrichedRecurringRule | null>(null);
+  let moveDate = $state('');
+
+  // Form fields
+  let name = $state('');
+  let kind = $state<RecurringKind>('subscription');
+  let isMainPayday = $state(false);
+  let amount = $state('');
+  let frequency = $state<RecurrenceFrequency>('monthly');
+  let anchorDate = $state('');
+  let endDate = $state('');
+  let accountId = $state('');
+  let categoryId = $state('');
+  let status = $state<RecurringStatus>('active');
+  let trialEndsOn = $state('');
+  let cancelByDate = $state('');
+  let autoPost = $state(false);
+
+  // Reminders switches
+  let notifyBillReminders = $derived(data.reminders.notifyBillReminders);
+  let notifyPriceChanges = $derived(data.reminders.notifyPriceChanges);
+  let notifyEmailEnabled = $derived(data.reminders.notifyEmailEnabled);
+
+  const filterSegments = [
+    { value: 'all', label: 'All' },
+    { value: 'subscription', label: 'Subscriptions' },
+    { value: 'bill', label: 'Bills' },
+    { value: 'income', label: 'Income' }
+  ] as const;
+
+  const kindOptions = [
+    { value: 'subscription', label: 'Subscription' },
+    { value: 'bill', label: 'Bill' },
+    { value: 'income', label: 'Recurring income' }
+  ] as const;
+
+  const freqOptions = [
+    { value: 'weekly', label: 'Weekly' },
+    { value: 'biweekly', label: 'Every 2 weeks' },
+    { value: 'monthly', label: 'Monthly' },
+    { value: 'quarterly', label: 'Quarterly' },
+    { value: 'yearly', label: 'Yearly' }
+  ] as const;
+
+  const statusOptions = [
+    { value: 'active', label: 'Active' },
+    { value: 'trial', label: 'Free trial' },
+    { value: 'paused', label: 'Paused' },
+    { value: 'cancelled', label: 'Cancelled' }
+  ] as const;
+
+  const accountOptions = $derived(data.accounts.map((a) => ({ value: a.id, label: a.name })));
+  const categoryOptions = $derived([
+    { value: '', label: 'None' },
+    ...data.categories
+      .filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'))
+      .map((c) => ({ value: c.id, label: c.name }))
+  ]);
+
+  const filteredRules = $derived(
+    kindFilter === 'all' ? data.rules : data.rules.filter((r) => r.kind === kindFilter)
+  );
+
+  // Highlight card: urgent cancel-by, trial ending, or next upcoming renewal
+  const highlightRule = $derived.by(() => {
+    const cancelSoon = data.rules.find(
+      (r) => r.cancelByDate && diffDays(r.cancelByDate, data.today) >= 0 && r.status !== 'cancelled'
+    );
+    if (cancelSoon) return { mode: 'cancel' as const, rule: cancelSoon };
+
+    const trialSoon = data.rules.find(
+      (r) => r.trialEndsOn && diffDays(r.trialEndsOn, data.today) >= 0 && r.status === 'trial'
+    );
+    if (trialSoon) return { mode: 'trial' as const, rule: trialSoon };
+
+    const nextExp = data.rules.find(
+      (r) => r.kind !== 'income' && r.nextOccurrence && r.status === 'active'
+    );
+    if (nextExp) return { mode: 'next' as const, rule: nextExp };
+
+    return null;
+  });
+
+  const tableColumns = [
+    { key: 'name', label: 'Name' },
+    { key: 'next', label: 'Next charge' },
+    { key: 'repeats', label: 'Repeats' },
+    { key: 'status', label: 'Status' },
+    { key: 'price', label: 'Price', align: 'right' as const },
+    { key: 'actions', label: '', align: 'right' as const }
+  ] as const;
+
+  function openNew(defaultKind: RecurringKind = 'subscription') {
+    editing = null;
+    name = '';
+    kind = defaultKind;
+    isMainPayday = false;
+    amount = '';
+    frequency = 'monthly';
+    anchorDate = data.today;
+    endDate = '';
+    accountId = data.accounts[0]?.id ?? '';
+    categoryId = '';
+    status = 'active';
+    trialEndsOn = '';
+    cancelByDate = '';
+    autoPost = false;
+    modalOpen = true;
+  }
+
+  function openEdit(r: EnrichedRecurringRule) {
+    editing = r;
+    name = r.name;
+    kind = r.kind;
+    isMainPayday = r.isMainPayday;
+    amount = (r.amountCents / 100).toFixed(2);
+    frequency = r.frequency;
+    anchorDate = r.anchorDate;
+    endDate = r.endDate ?? '';
+    accountId = r.accountId;
+    categoryId = r.categoryId ?? '';
+    status = r.status;
+    trialEndsOn = r.trialEndsOn ?? '';
+    cancelByDate = r.cancelByDate ?? '';
+    autoPost = r.autoPost;
+    modalOpen = true;
+  }
+
+  function freqLabel(f: RecurrenceFrequency): string {
+    switch (f) {
+      case 'weekly':
+        return 'Weekly';
+      case 'biweekly':
+        return 'Biweekly';
+      case 'monthly':
+        return 'Monthly';
+      case 'quarterly':
+        return 'Quarterly';
+      case 'yearly':
+        return 'Yearly';
+    }
+  }
+
+  function statusBadge(r: EnrichedRecurringRule): {
+    label: string;
+    tone: 'neutral' | 'lime' | 'sky' | 'coral';
+  } {
+    if (r.isMainPayday) return { label: 'Main payday', tone: 'lime' };
+    if (r.latestPriceIncrease) return { label: 'Price went up', tone: 'coral' };
+    if (r.nextOccurrence?.isOverdue) return { label: 'Overdue', tone: 'coral' };
+    if (r.status === 'trial' && r.trialEndsOn) {
+      const days = diffDays(r.trialEndsOn, data.today);
+      return {
+        label: days <= 0 ? 'Trial ends today' : `Trial · ${days}d left`,
+        tone: 'sky'
+      };
+    }
+    if (r.cancelByDate) {
+      const days = diffDays(r.cancelByDate, data.today);
+      if (days >= 0 && days <= 10) return { label: 'Cancel window', tone: 'sky' };
+    }
+    if (r.nextOccurrence) {
+      const days = diffDays(r.nextOccurrence.effectiveDueDate, data.today);
+      if (days === 0) return { label: 'Due today', tone: 'sky' };
+      if (days === 1) return { label: 'Tomorrow', tone: 'sky' };
+    }
+    if (r.status === 'paused') return { label: 'Paused', tone: 'neutral' };
+    if (r.status === 'cancelled') return { label: 'Cancelled', tone: 'neutral' };
+    return { label: 'Active', tone: 'neutral' };
+  }
+
+  async function markPaid(r: EnrichedRecurringRule) {
+    if (!r.nextOccurrence) return;
+    const res = await fetch(`/api/recurring/${r.id}/mark-paid`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        originalDueDate: r.nextOccurrence.originalDueDate,
+        paidDate: data.today
+      })
+    });
+    if (res.ok) {
+      await invalidateAll();
+      showToast(`Marked ${r.name} paid`);
+    }
+  }
+
+  async function moveSingleDate(event: SubmitEvent) {
+    event.preventDefault();
+    if (!moveModalRule?.nextOccurrence || !moveDate) return;
+    const res = await fetch(`/api/recurring/${moveModalRule.id}/override`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        originalDueDate: moveModalRule.nextOccurrence.originalDueDate,
+        action: 'reschedule',
+        rescheduledDate: moveDate
+      })
+    });
+    if (res.ok) {
+      moveModalRule = null;
+      await invalidateAll();
+      showToast('Occurrence date moved');
+    }
+  }
+</script>
+
+<svelte:head>
+  <title>Subs & Bills | {APP_NAME}</title>
+</svelte:head>
+
+<div class="subs-page">
+  <div class="page-head">
+    <h1>Your subscriptions</h1>
+    <div class="page-head__actions">
+      <Button href="/calendar" variant="secondary">
+        <CalendarBlank size={18} weight="bold" aria-hidden="true" />
+        <span>Bill calendar</span>
+      </Button>
+      <Button variant="primary" onclick={() => openNew('subscription')}>
+        <Plus size={18} weight="bold" aria-hidden="true" />
+        <span>Add subscription</span>
+      </Button>
+    </div>
+  </div>
+
+  <!-- 3 KPI Cards -->
+  <div class="kpi-grid">
+    <section class="peel-card kpi-card" aria-label="Monthly recurring total">
+      <p class="kpi-label">Per month</p>
+      <p class="kpi-value font-display">
+        <MoneyAmount
+          cents={data.stats.monthlyTotalCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="kpi-sub">{data.stats.activeCount} active</p>
+    </section>
+
+    <section class="peel-card kpi-card" aria-label="Yearly recurring total">
+      <p class="kpi-label">Per year</p>
+      <p class="kpi-value font-display">
+        <MoneyAmount
+          cents={data.stats.yearlyTotalCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="kpi-sub">if nothing changes</p>
+    </section>
+
+    <section class="peel-card peel-card--lime kpi-card" aria-label="Upcoming deadline">
+      {#if highlightRule?.mode === 'cancel'}
+        <p class="kpi-label kpi-label--ink">
+          Cancel by {formatShortDate(highlightRule.rule.cancelByDate!, preferences.locale)}
+        </p>
+        <p class="kpi-value font-display">{highlightRule.rule.name}</p>
+        <p class="kpi-sub kpi-sub--ink">
+          renews
+          {#if highlightRule.rule.nextOccurrence}
+            {formatShortDate(highlightRule.rule.nextOccurrence.effectiveDueDate, preferences.locale)}
+          {/if}
+          at
+          <MoneyAmount
+            cents={highlightRule.rule.amountCents}
+            currencyCode={preferences.currencyCode}
+            locale={preferences.locale}
+            blurred={preferences.blurAmounts}
+          />
+        </p>
+      {:else if highlightRule?.mode === 'trial'}
+        <p class="kpi-label kpi-label--ink">
+          Trial ends {formatShortDate(highlightRule.rule.trialEndsOn!, preferences.locale)}
+        </p>
+        <p class="kpi-value font-display">{highlightRule.rule.name}</p>
+        <p class="kpi-sub kpi-sub--ink">
+          {Math.max(0, diffDays(highlightRule.rule.trialEndsOn!, data.today))} days remaining
+        </p>
+      {:else if highlightRule?.mode === 'next'}
+        <p class="kpi-label kpi-label--ink">Next charge</p>
+        <p class="kpi-value font-display">{highlightRule.rule.name}</p>
+        <p class="kpi-sub kpi-sub--ink">
+          {formatShortDate(highlightRule.rule.nextOccurrence!.effectiveDueDate, preferences.locale)} ·
+          <MoneyAmount
+            cents={highlightRule.rule.amountCents}
+            currencyCode={preferences.currencyCode}
+            locale={preferences.locale}
+            blurred={preferences.blurAmounts}
+          />
+        </p>
+      {:else}
+        <p class="kpi-label kpi-label--ink">Payday & bills</p>
+        <p class="kpi-value font-display">All clear</p>
+        <p class="kpi-sub kpi-sub--ink">Add bills, subs, or your main payday</p>
+      {/if}
+    </section>
+  </div>
+
+  <!-- Recurring table -->
+  <section class="peel-card list-card" aria-label="Recurring items">
+    <div class="list-head">
+      <SegmentedControl
+        ariaLabel="Filter recurring type"
+        options={filterSegments}
+        bind:value={kindFilter}
+      />
+      <Button variant="outline" size="sm" onclick={() => openNew('income')}>
+        + Add paycheck / payday
+      </Button>
+    </div>
+
+    {#if filteredRules.length === 0}
+      <EmptyState
+        title="Nothing repeating yet"
+        description="Track subscriptions, bills, free trials, and your main payday here."
+      >
+        {#snippet action()}
+          <Button variant="primary" onclick={() => openNew('subscription')}>+ Add subscription</Button>
+        {/snippet}
+      </EmptyState>
+    {:else}
+      <Table caption="Subscriptions, bills, and recurring income" columns={tableColumns}>
+        {#each filteredRules as rule (rule.id)}
+          {@const badge = statusBadge(rule)}
+          {@const history = data.historyByRule[rule.id] ?? []}
+          <tr>
+            <th scope="row" data-label="Name" class="cell-name">
+              <span>{rule.name}</span>
+              {#if rule.autoPost}
+                <span class="mini-tag">Auto</span>
+              {/if}
+            </th>
+            <td data-label="Next charge" class="cell-muted">
+              {#if rule.nextOccurrence}
+                {formatShortDate(rule.nextOccurrence.effectiveDueDate, preferences.locale)}
+                {#if rule.nextOccurrence.isRescheduled}
+                  <span class="mini-tag">moved</span>
+                {/if}
+              {:else}
+                —
+              {/if}
+            </td>
+            <td data-label="Repeats" class="cell-muted">{freqLabel(rule.frequency)}</td>
+            <td data-label="Status">
+              <Chip tone={badge.tone}>{badge.label}</Chip>
+            </td>
+            <td
+              data-label="Price"
+              class="cell-price"
+              class:cell-price--income={rule.kind === 'income'}
+            >
+              <MoneyAmount
+                cents={rule.kind === 'income' ? rule.amountCents : rule.amountCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                showSign={rule.kind === 'income'}
+                blurred={preferences.blurAmounts}
+              />
+            </td>
+            <td class="cell-actions">
+              <div class="row-actions">
+                {#if rule.nextOccurrence && !rule.nextOccurrence.isPaid && (rule.status === 'active' || rule.status === 'trial')}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onclick={() => void markPaid(rule)}
+                    ariaLabel="Mark {rule.name} paid"
+                  >
+                    <Check size={15} weight="bold" aria-hidden="true" />
+                    <span>{rule.kind === 'income' ? 'Received' : 'Mark paid'}</span>
+                  </Button>
+                {/if}
+
+                {#if rule.nextOccurrence}
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    title="Move next date"
+                    aria-label="Move next date for {rule.name}"
+                    onclick={() => {
+                      moveModalRule = rule;
+                      moveDate = rule.nextOccurrence?.effectiveDueDate ?? data.today;
+                    }}
+                  >
+                    <CalendarBlank size={16} weight="bold" aria-hidden="true" />
+                  </button>
+                {/if}
+
+                {#if history.length > 0}
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    title="Price history"
+                    aria-label="Price history for {rule.name}"
+                    onclick={() => (historyModalRule = rule)}
+                  >
+                    <ClockCounterClockwise size={16} weight="bold" aria-hidden="true" />
+                  </button>
+                {/if}
+
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Edit {rule.name}"
+                  onclick={() => openEdit(rule)}
+                >
+                  <PencilSimple size={16} weight="bold" aria-hidden="true" />
+                </button>
+
+                <form
+                  method="POST"
+                  action="?/deleteRule"
+                  use:enhance={() => {
+                    return async ({ result, update }) => {
+                      await update();
+                      if (result.type === 'success') showToast(`${rule.name} removed`);
+                    };
+                  }}
+                >
+                  <input type="hidden" name="id" value={rule.id} />
+                  <button type="submit" class="icon-btn icon-btn--danger" aria-label="Delete {rule.name}">
+                    <Trash size={16} weight="bold" aria-hidden="true" />
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {/each}
+      </Table>
+    {/if}
+  </section>
+
+  <!-- Reminders card (matching Subs mockup) -->
+  <section class="peel-card reminders-card" aria-labelledby="reminders-heading">
+    <h2 id="reminders-heading">Reminders</h2>
+
+    <form
+      method="POST"
+      action="?/saveReminders"
+      class="reminders-form"
+      use:enhance={() => {
+        return async ({ result, update }) => {
+          await update({ reset: false });
+          if (result.type === 'success') showToast('Reminder preferences saved');
+        };
+      }}
+    >
+      <Switch
+        id="rem-before"
+        name="notifyBillReminders"
+        label="Remind me {data.reminders.remindBeforeDays} days before"
+        bind:checked={notifyBillReminders}
+      />
+
+      <Switch
+        id="rem-price"
+        name="notifyPriceChanges"
+        label="Warn me when a price changes"
+        bind:checked={notifyPriceChanges}
+      />
+
+      <Switch
+        id="rem-email"
+        name="notifyEmailEnabled"
+        label="Also send email"
+        description="Configure SMTP details in Settings."
+        bind:checked={notifyEmailEnabled}
+      />
+
+      <div class="rem-actions">
+        <Button type="submit" variant="secondary" size="sm">Save reminders</Button>
+        <Button href="/settings#notifications" variant="outline" size="sm">
+          Push & SMTP setup
+        </Button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<!-- Add/Edit Recurring Modal -->
+<Modal
+  bind:open={modalOpen}
+  title={editing ? `Edit ${editing.name}` : 'Add recurring item'}
+  maxWidth="540px"
+>
+  <form
+    method="POST"
+    action={editing ? '?/updateRule' : '?/createRule'}
+    class="modal-form"
+    use:enhance={() => {
+      return async ({ result, update }) => {
+        await update();
+        if (result.type === 'success') {
+          modalOpen = false;
+          showToast(editing ? 'Recurring item updated' : 'Recurring item added');
+        }
+      };
+    }}
+  >
+    {#if editing}
+      <input type="hidden" name="id" value={editing.id} />
+    {/if}
+
+    <div class="two-col">
+      <Select id="rec-kind" name="kind" label="Type" options={kindOptions} bind:value={kind} />
+      <Select
+        id="rec-freq"
+        name="frequency"
+        label="Repeats"
+        options={freqOptions}
+        bind:value={frequency}
+      />
+    </div>
+
+    <div class="two-col">
+      <Field id="rec-name" name="name" label="Name" bind:value={name} placeholder="e.g. Gym" required />
+      <Field
+        id="rec-amount"
+        name="amount"
+        label="Amount"
+        bind:value={amount}
+        placeholder="29.00"
+        inputmode="decimal"
+        required
+      />
+    </div>
+
+    {#if kind === 'income'}
+      <Switch
+        id="rec-main-payday"
+        name="isMainPayday"
+        label="Use as my main payday"
+        description="Safe to spend counts down to this paycheck."
+        bind:checked={isMainPayday}
+      />
+    {/if}
+
+    <div class="two-col">
+      <Field
+        id="rec-anchor"
+        name="anchorDate"
+        type="date"
+        label="First / next due date"
+        bind:value={anchorDate}
+        required
+      />
+      <Select
+        id="rec-account"
+        name="accountId"
+        label="Account"
+        options={accountOptions}
+        bind:value={accountId}
+      />
+    </div>
+
+    <div class="two-col">
+      <Select
+        id="rec-category"
+        name="categoryId"
+        label="Category"
+        options={categoryOptions}
+        bind:value={categoryId}
+      />
+      <Select id="rec-status" name="status" label="Status" options={statusOptions} bind:value={status} />
+    </div>
+
+    {#if kind !== 'income'}
+      <div class="two-col">
+        <Field
+          id="rec-cancel"
+          name="cancelByDate"
+          type="date"
+          label="Cancel-by date (optional)"
+          bind:value={cancelByDate}
+        />
+        <Field
+          id="rec-trial"
+          name="trialEndsOn"
+          type="date"
+          label="Free trial ends (optional)"
+          bind:value={trialEndsOn}
+        />
+      </div>
+    {/if}
+
+    <Field
+      id="rec-end"
+      name="endDate"
+      type="date"
+      label="End date (optional, e.g. installments)"
+      bind:value={endDate}
+    />
+
+    <Switch
+      id="rec-autopost"
+      name="autoPost"
+      label="Auto-post on due date"
+      description="Off by default. When on, automatically logs the transaction on its due date."
+      bind:checked={autoPost}
+    />
+
+    {#if form?.ruleError}
+      <p class="form-error" role="alert">{form.ruleError}</p>
+    {/if}
+
+    <Button type="submit" variant="primary">
+      {editing ? 'Save changes' : 'Add recurring item'}
+    </Button>
+  </form>
+</Modal>
+
+<!-- Move Single Occurrence Date Modal (supports moving a single payday early!) -->
+<Modal
+  open={moveModalRule !== null}
+  onOpenChange={(open) => {
+    if (!open) moveModalRule = null;
+  }}
+  title="Move next date"
+  description={moveModalRule?.isMainPayday
+    ? 'Move just this single payday (future paydays keep their regular schedule).'
+    : 'Move just this single upcoming occurrence.'}
+  maxWidth="420px"
+>
+  {#if moveModalRule}
+    <form class="modal-form" onsubmit={(e) => void moveSingleDate(e)}>
+      <Field
+        id="move-date-input"
+        name="rescheduledDate"
+        type="date"
+        label="New date for {moveModalRule.name}"
+        bind:value={moveDate}
+        required
+      />
+      <Button type="submit" variant="primary">Move date</Button>
+    </form>
+  {/if}
+</Modal>
+
+<!-- Price History Modal -->
+<Modal
+  open={historyModalRule !== null}
+  onOpenChange={(open) => {
+    if (!open) historyModalRule = null;
+  }}
+  title={historyModalRule ? `${historyModalRule.name} price history` : 'Price history'}
+  maxWidth="460px"
+>
+  {#if historyModalRule}
+    {@const entries = data.historyByRule[historyModalRule.id] ?? []}
+    <div class="history-list">
+      {#each entries as entry (entry.id)}
+        <div class="history-row">
+          <div>
+            <p class="history-change tabular-nums">
+              <MoneyAmount cents={entry.oldAmountCents} currencyCode={preferences.currencyCode} blurred={preferences.blurAmounts} />
+              →
+              <strong>
+                <MoneyAmount cents={entry.newAmountCents} currencyCode={preferences.currencyCode} blurred={preferences.blurAmounts} />
+              </strong>
+            </p>
+            <p class="kpi-sub">Effective {formatShortDate(entry.effectiveDate, preferences.locale)}</p>
+          </div>
+
+          {#if !entry.acknowledgedAt && entry.newAmountCents > entry.oldAmountCents}
+            <form
+              method="POST"
+              action="?/ackPrice"
+              use:enhance={() => {
+                return async ({ update }) => {
+                  await update();
+                  showToast('Price increase acknowledged');
+                };
+              }}
+            >
+              <input type="hidden" name="historyId" value={entry.id} />
+              <Button type="submit" variant="secondary" size="sm">Got it</Button>
+            </form>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+</Modal>
+
+<style>
+  .subs-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .page-head__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .kpi-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .kpi-label--ink,
+  .kpi-sub--ink {
+    color: var(--ink);
+  }
+
+  .kpi-value {
+    font-size: clamp(1.8rem, 3vw, 2.4rem);
+    line-height: 1.08;
+  }
+
+  .kpi-sub {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .list-card,
+  .reminders-card {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .cell-name {
+    text-align: start;
+    font-weight: 600;
+  }
+
+  .mini-tag {
+    margin-inline-start: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--sky-text);
+  }
+
+  .cell-muted {
+    color: var(--muted);
+  }
+
+  .cell-price {
+    text-align: end;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .cell-price--income {
+    color: var(--lime);
+  }
+
+  :global(:root[data-theme='light']) .cell-price--income {
+    color: var(--text);
+  }
+
+  .cell-actions {
+    text-align: end;
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .icon-btn:hover {
+    background-color: var(--raised-hover);
+    color: var(--text);
+  }
+
+  .icon-btn--danger:hover {
+    color: var(--coral-text);
+  }
+
+  .reminders-form,
+  .modal-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .rem-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .form-error {
+    color: var(--coral-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .history-change {
+    font-size: 0.9375rem;
+  }
+
+  @media (max-width: 900px) {
+    .kpi-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

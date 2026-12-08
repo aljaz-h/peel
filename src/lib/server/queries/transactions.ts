@@ -307,6 +307,8 @@ export interface CreateTransactionInput {
   toAccountId?: string | null;
   notes?: string | null;
   clientId?: string | null;
+  recurringRuleId?: string | null;
+  recurringDueDate?: string | null;
 }
 
 export function createTransaction(
@@ -434,6 +436,11 @@ export function createTransaction(
       description: input.description.trim(),
       categoryId: validCategoryId,
       accountId: input.accountId,
+      recurringRuleId: input.recurringRuleId ?? null,
+      recurringDueDate:
+        input.recurringDueDate && isValidIsoDate(input.recurringDueDate)
+          ? input.recurringDueDate
+          : null,
       notes: input.notes?.trim() || null,
       createdAt: now,
       updatedAt: now

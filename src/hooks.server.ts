@@ -8,8 +8,11 @@ import {
   shouldUseSecureCookie,
   validateSessionToken
 } from '#lib/server/auth/session';
-import { getDb } from '#lib/server/db';
+import { getDb, getDbHandle } from '#lib/server/db';
 import { users } from '#lib/server/db/schema';
+import { startMaintenanceScheduler } from '#lib/server/notifications';
+
+startMaintenanceScheduler(getDbHandle);
 
 const THEME_COOKIE = 'peel_theme';
 

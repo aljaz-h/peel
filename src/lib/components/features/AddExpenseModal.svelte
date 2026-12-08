@@ -8,15 +8,18 @@
     Modal,
     SegmentedControl,
     Select,
+    Switch,
     showToast,
     showUndoToast
   } from '#lib/components/ui';
+  import { formatShortDate } from '#lib/domain/dates';
   import { formatCents, parseMoneyToCents } from '#lib/domain/money';
   import {
     parseQuickEntry,
     rankSuggestions,
     type HistorySuggestion
   } from '#lib/domain/quick-entry';
+  import type { UnpaidBillMatch } from '#lib/domain/recurrence';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
 
@@ -48,6 +51,8 @@
   let accountId = $state('');
   let toAccountId = $state('');
   let notes = $state('');
+  let repeatMonthly = $state(false);
+  let billMatchPrompt = $state<{ match: UnpaidBillMatch; keepOpen: boolean } | null>(null);
   let errorMsg = $state<string | null>(null);
   let saving = $state(false);
   let history = $state<HistorySuggestion[]>([]);
@@ -108,6 +113,8 @@
     accountId = accounts[0]?.id ?? '';
     toAccountId = accounts[1]?.id ?? accounts[0]?.id ?? '';
     notes = '';
+    repeatMonthly = false;
+    billMatchPrompt = null;
   }
 
   $effect(() => {
@@ -157,7 +164,10 @@
     quickEntry = `${amountStr} ${item.description}`.trim();
   }
 
-  async function submit(keepOpen: boolean) {
+  async function submit(
+    keepOpen: boolean,
+    linkChoice?: { skipMatchCheck?: boolean; recurringRuleId?: string; recurringDueDate?: string }
+  ) {
     errorMsg = null;
     const cents = parseMoneyToCents(amountStr);
     if (cents === null || cents <= 0) {
@@ -178,6 +188,27 @@
       return;
     }
 
+    // If manually adding an expense, ask whether to link if it looks like an unpaid bill
+    if (!isEditing && txType === 'expense' && !repeatMonthly && !linkChoice?.skipMatchCheck) {
+      try {
+        const matchRes = await fetch('/api/recurring/match', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ description: cleanDesc, amountCents: cents, date })
+        });
+        if (matchRes.ok) {
+          const { match } = (await matchRes.json()) as { match: UnpaidBillMatch | null };
+          if (match) {
+            billMatchPrompt = { match, keepOpen };
+            return;
+          }
+        }
+      } catch {
+        // Proceed without match check if offline
+      }
+    }
+
+    billMatchPrompt = null;
     saving = true;
     try {
       if (isEditing && quickAddModal.editing) {
@@ -222,7 +253,10 @@
           accountId,
           toAccountId: txType === 'transfer' ? toAccountId : null,
           notes: notes.trim() || null,
-          clientId
+          clientId,
+          recurringRuleId: linkChoice?.recurringRuleId ?? null,
+          recurringDueDate: linkChoice?.recurringDueDate ?? null,
+          repeatMonthly: txType !== 'transfer' ? repeatMonthly : false
         })
       });
 
@@ -382,6 +416,50 @@
       />
     {/if}
 
+    {#if !isEditing && txType !== 'transfer'}
+      <Switch
+        id="tx-repeat-monthly"
+        name="repeatMonthly"
+        label="Repeats every month"
+        bind:checked={repeatMonthly}
+      />
+    {/if}
+
+    {#if billMatchPrompt}
+      {@const m = billMatchPrompt.match}
+      <div class="bill-match" role="alert">
+        <p class="bill-match__title">Link to upcoming bill?</p>
+        <p class="bill-match__desc">
+          This looks like <strong>{m.ruleName}</strong> due
+          {formatShortDate(m.effectiveDueDate, preferences.locale)}. Linking marks it paid so it is
+          never counted twice.
+        </p>
+        <div class="bill-match__actions">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onclick={() =>
+              void submit(billMatchPrompt!.keepOpen, {
+                skipMatchCheck: true,
+                recurringRuleId: m.ruleId,
+                recurringDueDate: m.originalDueDate
+              })}
+          >
+            Link & save
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onclick={() => void submit(billMatchPrompt!.keepOpen, { skipMatchCheck: true })}
+          >
+            Save separately
+          </Button>
+        </div>
+      </div>
+    {/if}
+
     {#if errorMsg}
       <p class="form-error" role="alert">{errorMsg}</p>
     {/if}
@@ -479,6 +557,32 @@
     color: var(--ink);
     font-size: 0.875rem;
     font-weight: 600;
+  }
+
+  .bill-match {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+    border: 1.5px solid var(--sky);
+  }
+
+  .bill-match__title {
+    font-weight: 600;
+    color: var(--sky-text);
+  }
+
+  .bill-match__desc {
+    font-size: 0.875rem;
+    color: var(--text);
+  }
+
+  .bill-match__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .form-actions {

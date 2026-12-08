@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { isValidIsoDate } from '#lib/domain/dates';
 import { getDbHandle } from '#lib/server/db';
+import { createRecurringRule } from '#lib/server/queries/recurring';
 import {
   createTransaction,
   getQuickEntrySuggestions,
@@ -18,7 +19,10 @@ const CreateTxSchema = z.object({
   accountId: z.string().min(1, 'Select an account.'),
   toAccountId: z.string().nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
-  clientId: z.string().max(128).nullable().optional()
+  clientId: z.string().max(128).nullable().optional(),
+  recurringRuleId: z.string().nullable().optional(),
+  recurringDueDate: z.string().refine(isValidIsoDate).nullable().optional(),
+  repeatMonthly: z.boolean().optional()
 });
 
 export const GET: RequestHandler = ({ locals, url }) => {
@@ -75,7 +79,27 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
   const handle = getDbHandle();
   try {
-    const result = createTransaction(handle, ownerId, parsed.data);
+    let recurringRuleId = parsed.data.recurringRuleId ?? null;
+    let recurringDueDate = parsed.data.recurringDueDate ?? null;
+
+    if (parsed.data.repeatMonthly && !recurringRuleId && parsed.data.type !== 'transfer') {
+      recurringRuleId = createRecurringRule(handle, ownerId, {
+        name: parsed.data.description,
+        kind: parsed.data.type === 'income' ? 'income' : 'bill',
+        amountCents: parsed.data.amountCents,
+        frequency: 'monthly',
+        anchorDate: parsed.data.date,
+        accountId: parsed.data.accountId,
+        categoryId: parsed.data.categoryId ?? null
+      });
+      recurringDueDate = parsed.data.date;
+    }
+
+    const result = createTransaction(handle, ownerId, {
+      ...parsed.data,
+      recurringRuleId,
+      recurringDueDate
+    });
     return json({ ok: true, id: result.id, deduplicated: result.deduplicated }, { status: 201 });
   } catch (err) {
     const code = err instanceof Error ? err.message : 'ERROR';

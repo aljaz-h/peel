@@ -52,6 +52,37 @@ export const userSettings = sqliteTable('user_settings', {
     .notNull()
     .default('dark'),
   blurAmounts: integer('blur_amounts', { mode: 'boolean' }).notNull().default(false),
+  // Phase 2 notifications & SMTP
+  remindBeforeDays: integer('remind_before_days').notNull().default(2),
+  notifyBillReminders: integer('notify_bill_reminders', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  notifyPriceChanges: integer('notify_price_changes', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  notifyEmailEnabled: integer('notify_email_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  notifyEmailBackup: integer('notify_email_backup', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  notifyWeeklySummary: integer('notify_weekly_summary', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  smtpHost: text('smtp_host'),
+  smtpPort: integer('smtp_port'),
+  smtpUser: text('smtp_user'),
+  smtpPassEnc: text('smtp_pass_enc'),
+  smtpFrom: text('smtp_from'),
+  smtpTo: text('smtp_to'),
+  smtpSecure: integer('smtp_secure', { mode: 'boolean' }).notNull().default(true),
+  vapidPublicKey: text('vapid_public_key'),
+  vapidPrivateKeyEnc: text('vapid_private_key_enc'),
+  // Phase 5 automatic encrypted backups
+  autoBackupEnabled: integer('auto_backup_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  autoBackupRetention: integer('auto_backup_retention').notNull().default(14),
   updatedAt: integer('updated_at').notNull()
 });
 
@@ -95,6 +126,96 @@ export const categories = sqliteTable(
   (table) => [index('idx_categories_owner_kind_sort').on(table.ownerId, table.kind, table.sortOrder)]
 );
 
+export const recurringRules = sqliteTable(
+  'recurring_rules',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: ['subscription', 'bill', 'income'] }).notNull(),
+    isMainPayday: integer('is_main_payday', { mode: 'boolean' }).notNull().default(false),
+    amountCents: integer('amount_cents').notNull(),
+    frequency: text('frequency', {
+      enum: ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']
+    })
+      .notNull()
+      .default('monthly'),
+    anchorDate: text('anchor_date').notNull(), // YYYY-MM-DD (preserves 31st & leap-year anchoring)
+    endDate: text('end_date'), // optional YYYY-MM-DD for installments
+    categoryId: text('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'restrict' }),
+    status: text('status', { enum: ['active', 'trial', 'paused', 'cancelled'] })
+      .notNull()
+      .default('active'),
+    trialEndsOn: text('trial_ends_on'),
+    cancelByDate: text('cancel_by_date'),
+    remindDaysBefore: integer('remind_days_before'),
+    autoPost: integer('auto_post', { mode: 'boolean' }).notNull().default(false),
+    notes: text('notes'),
+    deletedAt: integer('deleted_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    check('chk_recurring_amount_positive', sql`amount_cents > 0`),
+    index('idx_recurring_owner_status').on(table.ownerId, table.deletedAt, table.status)
+  ]
+);
+
+export const recurringPriceHistory = sqliteTable(
+  'recurring_price_history',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    recurringRuleId: text('recurring_rule_id')
+      .notNull()
+      .references(() => recurringRules.id, { onDelete: 'cascade' }),
+    oldAmountCents: integer('old_amount_cents').notNull(),
+    newAmountCents: integer('new_amount_cents').notNull(),
+    effectiveDate: text('effective_date').notNull(),
+    acknowledgedAt: integer('acknowledged_at'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_price_history_owner_rule').on(
+      table.ownerId,
+      table.recurringRuleId,
+      table.effectiveDate
+    )
+  ]
+);
+
+export const recurringOccurrenceOverrides = sqliteTable(
+  'recurring_occurrence_overrides',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    recurringRuleId: text('recurring_rule_id')
+      .notNull()
+      .references(() => recurringRules.id, { onDelete: 'cascade' }),
+    originalDueDate: text('original_due_date').notNull(),
+    action: text('action', { enum: ['skip', 'reschedule'] }).notNull(),
+    rescheduledDate: text('rescheduled_date'),
+    note: text('note'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('idx_recurring_override_unique').on(
+      table.ownerId,
+      table.recurringRuleId,
+      table.originalDueDate
+    )
+  ]
+);
+
 export const transactions = sqliteTable(
   'transactions',
   {
@@ -112,6 +233,10 @@ export const transactions = sqliteTable(
     accountId: text('account_id')
       .notNull()
       .references(() => accounts.id, { onDelete: 'restrict' }),
+    recurringRuleId: text('recurring_rule_id').references(() => recurringRules.id, {
+      onDelete: 'set null'
+    }),
+    recurringDueDate: text('recurring_due_date'),
     importHash: text('import_hash'),
     notes: text('notes'),
     deletedAt: integer('deleted_at'),
@@ -139,8 +264,92 @@ export const transactions = sqliteTable(
     uniqueIndex('idx_tx_owner_client_id')
       .on(table.ownerId, table.clientId)
       .where(sql`${table.clientId} IS NOT NULL`),
+    uniqueIndex('idx_tx_owner_recurring_occ')
+      .on(table.ownerId, table.recurringRuleId, table.recurringDueDate)
+      .where(sql`${table.deletedAt} IS NULL AND ${table.recurringRuleId} IS NOT NULL`),
     index('idx_tx_owner_import_hash')
       .on(table.ownerId, table.importHash)
       .where(sql`${table.importHash} IS NOT NULL`)
+  ]
+);
+
+export const goals = sqliteTable(
+  'goals',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'restrict' }),
+    targetCents: integer('target_cents').notNull(),
+    savedCents: integer('saved_cents').notNull().default(0),
+    monthlyContributionCents: integer('monthly_contribution_cents').notNull().default(0),
+    contributionDay: integer('contribution_day'),
+    targetDate: text('target_date'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    completedAt: integer('completed_at'),
+    deletedAt: integer('deleted_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    check('chk_goals_target_positive', sql`target_cents > 0`),
+    check('chk_goals_saved_nonnegative', sql`saved_cents >= 0`),
+    index('idx_goals_owner_sort').on(table.ownerId, table.deletedAt, table.sortOrder)
+  ]
+);
+
+export const goalContributions = sqliteTable(
+  'goal_contributions',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    goalId: text('goal_id')
+      .notNull()
+      .references(() => goals.id, { onDelete: 'cascade' }),
+    amountCents: integer('amount_cents').notNull(), // signed: >0 deposit, <0 withdrawal
+    linkedTransactionId: text('linked_transaction_id').references(() => transactions.id, {
+      onDelete: 'set null'
+    }),
+    date: text('date').notNull(),
+    note: text('note'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    check('chk_goal_contrib_nonzero', sql`amount_cents != 0`),
+    index('idx_goal_contrib_owner_goal_date').on(table.ownerId, table.goalId, table.date)
+  ]
+);
+
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userAgent: text('user_agent'),
+  createdAt: integer('created_at').notNull()
+});
+
+export const notificationLog = sqliteTable(
+  'notification_log',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    dedupeKey: text('dedupe_key').notNull(),
+    channel: text('channel', { enum: ['web_push', 'email'] }).notNull(),
+    sentAt: integer('sent_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('idx_notif_log_unique').on(table.ownerId, table.dedupeKey, table.channel)
   ]
 );
