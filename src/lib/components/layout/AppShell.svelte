@@ -9,6 +9,8 @@
   import Moon from 'phosphor-svelte/lib/Moon';
   import SignOut from 'phosphor-svelte/lib/SignOut';
   import Sun from 'phosphor-svelte/lib/Sun';
+  import Trash from 'phosphor-svelte/lib/Trash';
+  import Wallet from 'phosphor-svelte/lib/Wallet';
   import type { Snippet } from 'svelte';
   import { BrandLogo, Modal, Switch } from '#lib/components/ui';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -21,12 +23,15 @@
 
   let moreOpen = $state(false);
 
-  // Only show built routes — no fake/unbuilt buttons!
-  // Additional tabs (Money, Subs, Goals, Stats, What if) unlock in Phases 1B–4.
-  const desktopNav = [{ href: '/', label: 'Home' }] as const;
+  // Show only built routes — Subs, Goals, Stats, What if unlock in Phases 2–4.
+  const desktopNav = [
+    { href: '/', label: 'Home' },
+    { href: '/money', label: 'Money' }
+  ] as const;
 
   const currentPath = $derived(page.url.pathname);
   const isSettings = $derived(currentPath === '/settings');
+  const isMoreArea = $derived(currentPath === '/settings' || currentPath === '/trash');
   const nextThemeLabel = $derived(preferences.effectiveTheme === 'dark' ? 'Light mode' : 'Dark mode');
 
   function isActive(href: string): boolean {
@@ -136,7 +141,7 @@
     {@render children()}
   </main>
 
-  <!-- Mobile bottom navigation (Phase 1A: Home + More; expands to 5 tabs in Phases 1B–4) -->
+  <!-- Mobile bottom navigation (expands to 5 tabs: Home, Money, Subs, Goals, More as phases land) -->
   <nav class="mobile-nav" aria-label="Mobile">
     <a
       href="/"
@@ -148,14 +153,24 @@
       <span>Home</span>
     </a>
 
+    <a
+      href="/money"
+      class="mobile-nav__item"
+      class:mobile-nav__item--active={isActive('/money')}
+      aria-current={isActive('/money') ? 'page' : undefined}
+    >
+      <Wallet size={20} weight={isActive('/money') ? 'fill' : 'regular'} aria-hidden="true" />
+      <span>Money</span>
+    </a>
+
     <button
       type="button"
       class="mobile-nav__item"
-      class:mobile-nav__item--active={isSettings || moreOpen}
+      class:mobile-nav__item--active={isMoreArea || moreOpen}
       aria-expanded={moreOpen}
       onclick={() => (moreOpen = true)}
     >
-      <DotsThreeOutline size={20} weight={isSettings || moreOpen ? 'fill' : 'regular'} aria-hidden="true" />
+      <DotsThreeOutline size={20} weight={isMoreArea || moreOpen ? 'fill' : 'regular'} aria-hidden="true" />
       <span>More</span>
     </button>
   </nav>
@@ -166,6 +181,11 @@
     <a href="/settings" class="more-link" onclick={() => (moreOpen = false)}>
       <GearSix size={20} weight="bold" aria-hidden="true" />
       <span>Settings</span>
+    </a>
+
+    <a href="/trash" class="more-link" onclick={() => (moreOpen = false)}>
+      <Trash size={20} weight="bold" aria-hidden="true" />
+      <span>Trash</span>
     </a>
 
     <div class="more-divider"></div>

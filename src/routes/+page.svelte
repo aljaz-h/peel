@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Plus from 'phosphor-svelte/lib/Plus';
   import { APP_NAME } from '#lib/config';
   import { Button, MoneyAmount, TickBar } from '#lib/components/ui';
   import { preferences } from '#lib/stores/preferences.svelte';
+  import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { PageData } from './$types';
 
   interface Props {
@@ -9,6 +11,22 @@
   }
 
   let { data }: Props = $props();
+
+  const monthLabel = $derived.by(() => {
+    const [y, m] = data.currentMonth.split('-').map((n) => Number.parseInt(n, 10)) as [
+      number,
+      number
+    ];
+    return new Intl.DateTimeFormat(preferences.locale, {
+      month: 'long',
+      timeZone: 'UTC'
+    }).format(new Date(Date.UTC(y, m - 1, 15)));
+  });
+
+  const spentRatio = $derived.by(() => {
+    const base = Math.max(data.summary.inThisMonthCents, data.summary.spentCents);
+    return base <= 0 ? 0 : Math.min(1, data.summary.spentCents / base);
+  });
 </script>
 
 <svelte:head>
@@ -16,60 +34,95 @@
 </svelte:head>
 
 <div class="home">
-  <h1 class="home__title">Welcome to {APP_NAME}.</h1>
+  <h1 class="home__title">Your money at a glance.</h1>
 
   <div class="home-grid">
     <section class="peel-card peel-card--lime hero-card" aria-labelledby="hero-label">
-      <p id="hero-label" class="hero-card__label">Ready on your server</p>
+      <p id="hero-label" class="hero-card__label">Spendable balance</p>
       <p class="hero-card__amount font-display">
         <MoneyAmount
-          cents={0}
+          cents={data.summary.spendableBalanceCents}
           currencyCode={preferences.currencyCode}
           locale={preferences.locale}
           blurred={preferences.blurAmounts}
         />
       </p>
       <p class="hero-card__sub">
-        Signed in as <strong>{data.user?.username}</strong>. Accounts, transactions, and quick add arrive in Phase 1B.
+        Across your active spendable accounts. Safe to spend and forecast timeline arrive in Phase 3.
       </p>
       <div class="hero-card__actions">
-        <Button href="/settings" variant="ink">Open settings</Button>
+        <Button variant="ink" onclick={() => quickAddModal.openNew()}>
+          <Plus size={18} weight="bold" aria-hidden="true" />
+          <span>Add expense</span>
+        </Button>
+        <Button href="/money" variant="ink-outline">View money</Button>
       </div>
     </section>
 
     <div class="home-side">
-      <section class="peel-card status-card" aria-labelledby="setup-summary-title">
+      <section class="peel-card status-card" aria-labelledby="accounts-overview-title">
         <div class="status-card__head">
-          <h2 id="setup-summary-title">Workspace ready</h2>
-          <span class="muted">{preferences.currencyCode}</span>
+          <h2 id="accounts-overview-title">Accounts</h2>
+          <a href="/settings#accounts" class="text-link">Manage</a>
         </div>
 
         <div class="status-rows">
-          <div class="status-row">
-            <span>Default accounts seeded</span>
-            <strong class="tabular-nums">{data.accountCount}</strong>
-          </div>
-          <div class="status-row">
-            <span>Default categories seeded</span>
-            <strong class="tabular-nums">{data.categoryCount}</strong>
-          </div>
-          <div class="status-row">
-            <span>Privacy mode</span>
-            <strong>{preferences.blurAmounts ? 'Amounts hidden' : 'Amounts visible'}</strong>
-          </div>
+          {#each data.accounts as acct (acct.id)}
+            <div class="status-row">
+              <span>
+                {acct.name}
+                {#if !acct.isSpendable}
+                  <span class="tag-muted"> · non-spendable</span>
+                {/if}
+              </span>
+              <strong class="tabular-nums">
+                <MoneyAmount
+                  cents={acct.balanceCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  blurred={preferences.blurAmounts}
+                />
+              </strong>
+            </div>
+          {/each}
         </div>
       </section>
 
       <section class="peel-card tick-preview" aria-labelledby="month-bar-title">
         <div class="status-card__head">
-          <h2 id="month-bar-title">This month</h2>
-          <span class="muted">No entries yet</span>
+          <h2 id="month-bar-title">{monthLabel}</h2>
+          <span class="muted">
+            <MoneyAmount
+              cents={data.summary.inThisMonthCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              hideWholeDecimals
+              blurred={preferences.blurAmounts}
+            />
+            in
+          </span>
         </div>
+
         <TickBar
-          limeRatio={0}
+          limeRatio={spentRatio}
           skyRatio={0}
-          ariaLabel="No spending or bills recorded yet this month"
+          ariaLabel="{monthLabel} spending progress"
         />
+
+        <p class="tick-legend">
+          <span>
+            Spent
+            <strong>
+              <MoneyAmount
+                cents={data.summary.spentCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+            </strong>
+          </span>
+        </p>
       </section>
     </div>
   </div>
@@ -143,7 +196,14 @@
     gap: 12px;
   }
 
-  .muted {
+  .text-link {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--sky-text);
+  }
+
+  .muted,
+  .tag-muted {
     font-size: 0.875rem;
     color: var(--muted);
   }
@@ -162,6 +222,15 @@
     border-radius: var(--radius-row);
     background-color: var(--raised);
     font-size: 0.9375rem;
+  }
+
+  .tick-legend {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .tick-legend strong {
+    color: var(--text);
   }
 
   @media (max-width: 860px) {

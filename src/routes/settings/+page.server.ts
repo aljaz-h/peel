@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrencyOption, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+import { parseMoneyToCents } from '#lib/domain/money';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password';
 import {
   clearSessionCookie,
@@ -11,9 +12,23 @@ import {
   setSessionCookie,
   shouldUseSecureCookie
 } from '#lib/server/auth/session';
-import { getDb } from '#lib/server/db';
+import { deleteAllOwnerData } from '#lib/server/backup';
+import { getDb, getDbHandle } from '#lib/server/db';
 import { users, userSettings } from '#lib/server/db/schema';
-import type { Actions } from './$types';
+import {
+  createAccount,
+  listAccountsWithBalances,
+  setAccountArchived,
+  updateAccount
+} from '#lib/server/queries/accounts';
+import {
+  createCategory,
+  listCategories,
+  setCategoryArchived,
+  updateCategory
+} from '#lib/server/queries/categories';
+import { listTrash } from '#lib/server/queries/transactions';
+import type { Actions, PageServerLoad } from './$types';
 
 const allowedCurrencies = new Set(SUPPORTED_CURRENCIES.map((c) => c.code));
 
@@ -30,6 +45,29 @@ const PasswordSchema = z.object({
     .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
     .max(256, 'Password is too long.')
 });
+
+const AccountSchema = z.object({
+  name: z.string().trim().min(1, 'Enter an account name.').max(60),
+  type: z.enum(['checking', 'card', 'cash', 'savings']),
+  startingBalance: z.string().default('0'),
+  isSpendable: z.boolean()
+});
+
+const CategorySchema = z.object({
+  name: z.string().trim().min(1, 'Enter a category name.').max(60),
+  kind: z.enum(['expense', 'income']).default('expense')
+});
+
+export const load: PageServerLoad = ({ locals }) => {
+  const handle = getDbHandle();
+  const ownerId = locals.user!.id;
+
+  return {
+    allAccounts: listAccountsWithBalances(handle, ownerId, true),
+    allCategories: listCategories(handle, ownerId, true),
+    trashCount: listTrash(handle, ownerId, 200).length
+  };
+};
 
 export const actions: Actions = {
   saveLooks: async ({ request, locals, cookies, url }) => {
@@ -68,6 +106,103 @@ export const actions: Actions = {
     });
 
     return { looksSaved: true };
+  },
+
+  createAccount: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const parsed = AccountSchema.safeParse({
+      name: String(formData.get('name') ?? ''),
+      type: String(formData.get('type') ?? 'checking'),
+      startingBalance: String(formData.get('startingBalance') ?? '0'),
+      isSpendable: formData.get('isSpendable') === 'true'
+    });
+
+    if (!parsed.success) {
+      return fail(400, { accountError: parsed.error.issues[0]?.message ?? 'Invalid account.' });
+    }
+
+    const cents = parseMoneyToCents(parsed.data.startingBalance || '0');
+    if (cents === null) {
+      return fail(400, { accountError: 'Enter a valid starting balance.' });
+    }
+
+    createAccount(getDbHandle(), locals.user!.id, {
+      name: parsed.data.name,
+      type: parsed.data.type,
+      startingBalanceCents: cents,
+      isSpendable: parsed.data.isSpendable
+    });
+    return { accountSaved: true };
+  },
+
+  updateAccount: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const id = String(formData.get('id') ?? '');
+    const parsed = AccountSchema.safeParse({
+      name: String(formData.get('name') ?? ''),
+      type: String(formData.get('type') ?? 'checking'),
+      startingBalance: String(formData.get('startingBalance') ?? '0'),
+      isSpendable: formData.get('isSpendable') === 'true'
+    });
+
+    if (!id || !parsed.success) {
+      return fail(400, { accountError: 'Invalid account update.' });
+    }
+
+    const cents = parseMoneyToCents(parsed.data.startingBalance || '0');
+    if (cents === null) {
+      return fail(400, { accountError: 'Enter a valid starting balance.' });
+    }
+
+    updateAccount(getDbHandle(), locals.user!.id, id, {
+      name: parsed.data.name,
+      type: parsed.data.type,
+      startingBalanceCents: cents,
+      isSpendable: parsed.data.isSpendable
+    });
+    return { accountSaved: true };
+  },
+
+  toggleArchiveAccount: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const id = String(formData.get('id') ?? '');
+    const archived = formData.get('archived') === 'true';
+    if (!id) return fail(400, { accountError: 'Missing account ID.' });
+    setAccountArchived(getDbHandle(), locals.user!.id, id, archived);
+    return { accountSaved: true };
+  },
+
+  createCategory: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const parsed = CategorySchema.safeParse({
+      name: String(formData.get('name') ?? ''),
+      kind: String(formData.get('kind') ?? 'expense')
+    });
+    if (!parsed.success) {
+      return fail(400, { categoryError: parsed.error.issues[0]?.message ?? 'Invalid category.' });
+    }
+    createCategory(getDbHandle(), locals.user!.id, parsed.data);
+    return { categorySaved: true };
+  },
+
+  renameCategory: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const id = String(formData.get('id') ?? '');
+    const name = String(formData.get('name') ?? '').trim();
+    if (!id || !name || name.length > 60) {
+      return fail(400, { categoryError: 'Enter a valid category name.' });
+    }
+    updateCategory(getDbHandle(), locals.user!.id, id, { name });
+    return { categorySaved: true };
+  },
+
+  toggleArchiveCategory: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const id = String(formData.get('id') ?? '');
+    const archived = formData.get('archived') === 'true';
+    if (!id) return fail(400, { categoryError: 'Missing category ID.' });
+    setCategoryArchived(getDbHandle(), locals.user!.id, id, archived);
+    return { categorySaved: true };
   },
 
   changePassword: async ({ request, locals, cookies, url }) => {
@@ -111,13 +246,22 @@ export const actions: Actions = {
       .where(eq(users.id, ownerId))
       .run();
 
-    // Invalidate all existing sessions and issue a fresh one
     deleteAllUserSessions(db, ownerId);
     const session = createSession(db, ownerId, true);
     const secure = shouldUseSecureCookie(url, request.headers);
     setSessionCookie(cookies, session.token, session.expiresAt, true, secure);
 
     return { passwordChanged: true };
+  },
+
+  deleteAllData: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const confirmText = String(formData.get('confirmText') ?? '').trim();
+    if (confirmText !== 'DELETE') {
+      return fail(400, { deleteError: 'Type DELETE to confirm.' });
+    }
+    deleteAllOwnerData(getDbHandle(), locals.user!.id);
+    return { dataDeleted: true };
   },
 
   logout: async ({ locals, cookies, url, request }) => {

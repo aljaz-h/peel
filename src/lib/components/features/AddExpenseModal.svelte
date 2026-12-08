@@ -1,0 +1,496 @@
+<script lang="ts">
+  import { invalidateAll } from '$app/navigation';
+  import { getCurrencyOption } from '#lib/config';
+  import {
+    Button,
+    Chip,
+    Field,
+    Modal,
+    SegmentedControl,
+    Select,
+    showToast,
+    showUndoToast
+  } from '#lib/components/ui';
+  import { formatCents, parseMoneyToCents } from '#lib/domain/money';
+  import {
+    parseQuickEntry,
+    rankSuggestions,
+    type HistorySuggestion
+  } from '#lib/domain/quick-entry';
+  import { preferences } from '#lib/stores/preferences.svelte';
+  import { quickAddModal } from '#lib/stores/quick-add.svelte';
+
+  interface SimpleAccount {
+    id: string;
+    name: string;
+  }
+
+  interface SimpleCategory {
+    id: string;
+    name: string;
+    kind: 'expense' | 'income';
+  }
+
+  interface Props {
+    accounts: readonly SimpleAccount[];
+    categories: readonly SimpleCategory[];
+    today: string;
+  }
+
+  let { accounts, categories, today }: Props = $props();
+
+  let txType = $state<'expense' | 'income' | 'transfer'>('expense');
+  let quickEntry = $state('');
+  let amountStr = $state('');
+  let description = $state('');
+  let categoryId = $state<string | null>(null);
+  let date = $state('');
+  let accountId = $state('');
+  let toAccountId = $state('');
+  let notes = $state('');
+  let errorMsg = $state<string | null>(null);
+  let saving = $state(false);
+  let history = $state<HistorySuggestion[]>([]);
+
+  const currency = $derived(getCurrencyOption(preferences.currencyCode));
+  const isEditing = $derived(quickAddModal.editing !== null);
+
+  const visibleCategories = $derived(
+    categories.filter((c) => c.kind === (txType === 'income' ? 'income' : 'expense'))
+  );
+
+  const accountOptions = $derived(accounts.map((a) => ({ value: a.id, label: a.name })));
+
+  const typeOptions = $derived(
+    isEditing
+      ? ([
+          { value: 'expense', label: 'Expense' },
+          { value: 'income', label: 'Income' }
+        ] as const)
+      : ([
+          { value: 'expense', label: 'Expense' },
+          { value: 'income', label: 'Income' },
+          { value: 'transfer', label: 'Transfer' }
+        ] as const)
+  );
+
+  const suggestions = $derived.by(() => {
+    if (isEditing || txType === 'transfer') return [];
+    const parsed = parseQuickEntry(quickEntry);
+    const query = parsed.description || (parsed.amountCents === null ? quickEntry : '');
+    const filtered = history.filter((h) => h.type === txType);
+    return rankSuggestions(filtered, query, 5);
+  });
+
+  function resetForm() {
+    const editing = quickAddModal.editing;
+    errorMsg = null;
+    if (editing) {
+      txType = editing.type;
+      quickEntry = '';
+      amountStr = (Math.abs(editing.signedAmountCents) / 100).toFixed(2);
+      description = editing.description;
+      categoryId = editing.categoryId;
+      date = editing.date;
+      accountId = editing.accountId;
+      toAccountId = '';
+      notes = editing.notes ?? '';
+      return;
+    }
+
+    txType = 'expense';
+    quickEntry = '';
+    amountStr = '';
+    description = '';
+    const defaultExpCat = categories.find((c) => c.kind === 'expense');
+    categoryId = defaultExpCat?.id ?? null;
+    date = today;
+    accountId = accounts[0]?.id ?? '';
+    toAccountId = accounts[1]?.id ?? accounts[0]?.id ?? '';
+    notes = '';
+  }
+
+  $effect(() => {
+    if (quickAddModal.open) {
+      resetForm();
+      void fetch('/api/transactions?mode=suggestions')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { suggestions?: HistorySuggestion[] } | null) => {
+          if (data?.suggestions) history = data.suggestions;
+        })
+        .catch(() => {});
+    }
+  });
+
+  function handleTypeChange(next: 'expense' | 'income' | 'transfer') {
+    txType = next;
+    if (next !== 'transfer') {
+      const matching = categories.filter((c) => c.kind === next);
+      if (!matching.some((c) => c.id === categoryId)) {
+        categoryId = matching[0]?.id ?? null;
+      }
+    }
+  }
+
+  function handleQuickInput() {
+    const parsed = parseQuickEntry(quickEntry);
+    if (parsed.inferredType && !isEditing && txType !== 'transfer') {
+      handleTypeChange(parsed.inferredType);
+    }
+    if (parsed.amountCents !== null) {
+      amountStr = (parsed.amountCents / 100).toFixed(2);
+    }
+    if (parsed.description) {
+      description = parsed.description;
+    }
+  }
+
+  function applySuggestion(item: HistorySuggestion) {
+    description = item.description;
+    if (!amountStr.trim()) {
+      amountStr = (item.lastAmountCents / 100).toFixed(2);
+    }
+    if (item.categoryId) categoryId = item.categoryId;
+    if (accounts.some((a) => a.id === item.accountId)) {
+      accountId = item.accountId;
+    }
+    quickEntry = `${amountStr} ${item.description}`.trim();
+  }
+
+  async function submit(keepOpen: boolean) {
+    errorMsg = null;
+    const cents = parseMoneyToCents(amountStr);
+    if (cents === null || cents <= 0) {
+      errorMsg = 'Enter a valid amount greater than zero.';
+      return;
+    }
+    const cleanDesc = description.trim() || (txType === 'transfer' ? 'Transfer' : '');
+    if (!cleanDesc) {
+      errorMsg = 'Enter a name for this entry.';
+      return;
+    }
+    if (!accountId) {
+      errorMsg = 'Select an account.';
+      return;
+    }
+    if (txType === 'transfer' && (!toAccountId || toAccountId === accountId)) {
+      errorMsg = 'Pick a different destination account for the transfer.';
+      return;
+    }
+
+    saving = true;
+    try {
+      if (isEditing && quickAddModal.editing) {
+        const res = await fetch(`/api/transactions/${quickAddModal.editing.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            type: txType === 'income' ? 'income' : 'expense',
+            amountCents: cents,
+            date,
+            description: cleanDesc,
+            categoryId,
+            accountId,
+            notes: notes.trim() || null
+          })
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { error?: string } | null;
+          errorMsg = data?.error ?? 'Could not update entry.';
+          return;
+        }
+        await invalidateAll();
+        quickAddModal.close();
+        showToast('Entry updated');
+        return;
+      }
+
+      const clientId =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          type: txType,
+          amountCents: cents,
+          date,
+          description: cleanDesc,
+          categoryId: txType === 'transfer' ? null : categoryId,
+          accountId,
+          toAccountId: txType === 'transfer' ? toAccountId : null,
+          notes: notes.trim() || null,
+          clientId
+        })
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        id?: string;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.id) {
+        errorMsg = data?.error ?? 'Could not save entry.';
+        return;
+      }
+
+      const savedId = data.id;
+      const savedLabel =
+        txType === 'income'
+          ? 'Income saved'
+          : txType === 'transfer'
+            ? 'Transfer saved'
+            : 'Expense saved';
+
+      await invalidateAll();
+
+      if (keepOpen) {
+        quickEntry = '';
+        amountStr = '';
+        description = '';
+        notes = '';
+      } else {
+        quickAddModal.close();
+      }
+
+      showUndoToast(savedLabel, async () => {
+        await fetch(`/api/transactions/${savedId}`, { method: 'DELETE' });
+        await invalidateAll();
+        showToast('Entry undone');
+      });
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<Modal
+  bind:open={quickAddModal.open}
+  title={isEditing ? 'Edit entry' : 'Add expense'}
+  maxWidth="540px"
+>
+  <form
+    class="tx-form"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void submit(false);
+    }}
+  >
+    <SegmentedControl
+      ariaLabel="Entry type"
+      options={typeOptions}
+      value={txType}
+      fullWidth
+      onchange={(v) => handleTypeChange(v)}
+    />
+
+    {#if !isEditing && txType !== 'transfer'}
+      <div class="quick-block">
+        <Field
+          id="tx-quick-entry"
+          name="quickEntry"
+          label="Quick entry"
+          bind:value={quickEntry}
+          placeholder="12.50 lunch"
+          enterkeyhint="next"
+          oninput={handleQuickInput}
+        />
+
+        {#if suggestions.length > 0}
+          <div class="suggestions" aria-label="Suggestions from history">
+            {#each suggestions as item (item.description + item.accountId)}
+              <button
+                type="button"
+                class="suggestion-pill"
+                onclick={() => applySuggestion(item)}
+              >
+                <span>{item.description}</span>
+                <span class="suggestion-pill__amt tabular-nums">
+                  {preferences.blurAmounts
+                    ? '••••'
+                    : formatCents(item.lastAmountCents, {
+                        currencyCode: preferences.currencyCode,
+                        locale: preferences.locale
+                      })}
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="two-col">
+      <Field
+        id="tx-amount"
+        name="amount"
+        label="Amount ({currency.symbol})"
+        bind:value={amountStr}
+        placeholder="12.50"
+        inputmode="decimal"
+        required
+      />
+
+      <Field
+        id="tx-name"
+        name="description"
+        label="Name"
+        bind:value={description}
+        placeholder={txType === 'income' ? 'Paycheck' : txType === 'transfer' ? 'Transfer' : 'Lunch'}
+        required={txType !== 'transfer'}
+      />
+    </div>
+
+    {#if txType !== 'transfer' && visibleCategories.length > 0}
+      <div class="cat-block">
+        <span class="block-label">Category</span>
+        <div class="cat-chips" role="group" aria-label="Category">
+          {#each visibleCategories as cat (cat.id)}
+            <Chip
+              interactive
+              selected={categoryId === cat.id}
+              onclick={() => (categoryId = cat.id)}
+            >
+              {cat.name}
+            </Chip>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="two-col">
+      <Field id="tx-date" name="date" type="date" label="Date" bind:value={date} required />
+
+      <Select
+        id="tx-account"
+        name="accountId"
+        label={txType === 'transfer' ? 'From account' : 'Account'}
+        options={accountOptions}
+        bind:value={accountId}
+      />
+    </div>
+
+    {#if txType === 'transfer'}
+      <Select
+        id="tx-to-account"
+        name="toAccountId"
+        label="To account"
+        options={accountOptions}
+        bind:value={toAccountId}
+      />
+    {/if}
+
+    {#if errorMsg}
+      <p class="form-error" role="alert">{errorMsg}</p>
+    {/if}
+
+    <div class="form-actions">
+      <Button type="submit" variant="primary" disabled={saving}>
+        {saving ? 'Saving…' : 'Save'}
+      </Button>
+
+      {#if !isEditing}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={saving}
+          onclick={() => void submit(true)}
+        >
+          Save and add another
+        </Button>
+      {/if}
+    </div>
+  </form>
+</Modal>
+
+<style>
+  .tx-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .quick-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .suggestion-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background-color: var(--raised);
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .suggestion-pill:hover {
+    background-color: var(--raised-hover);
+    border-color: var(--border-strong);
+  }
+
+  .suggestion-pill__amt {
+    color: var(--muted);
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .cat-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .block-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .cat-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .form-error {
+    padding: 10px 14px;
+    border-radius: var(--radius-row);
+    background-color: var(--coral);
+    color: var(--ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  @media (max-width: 520px) {
+    .two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

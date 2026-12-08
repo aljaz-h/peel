@@ -1,0 +1,565 @@
+<script lang="ts">
+  import { goto, invalidateAll } from '$app/navigation';
+  import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Plus from 'phosphor-svelte/lib/Plus';
+  import Trash from 'phosphor-svelte/lib/Trash';
+  import { APP_NAME } from '#lib/config';
+  import {
+    Button,
+    Chip,
+    EmptyState,
+    MoneyAmount,
+    SegmentedControl,
+    Select,
+    Table,
+    showToast,
+    showUndoToast
+  } from '#lib/components/ui';
+  import { formatShortDate } from '#lib/domain/dates';
+  import type { TransactionCursor, TransactionRow } from '#lib/server/queries/transactions';
+  import { preferences } from '#lib/stores/preferences.svelte';
+  import { quickAddModal } from '#lib/stores/quick-add.svelte';
+  import type { PageData } from './$types';
+
+  interface Props {
+    data: PageData;
+  }
+
+  let { data }: Props = $props();
+
+  let items = $state<TransactionRow[]>([]);
+  let nextCursor = $state<TransactionCursor | null>(null);
+  let hasMore = $state(false);
+  let loadingMore = $state(false);
+
+  let filterType = $state<'all' | 'income' | 'expense'>('all');
+  let filterCategory = $state('');
+  let filterMonth = $state('all');
+  let searchQuery = $state('');
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  $effect(() => {
+    items = data.initialPage.items;
+    nextCursor = data.initialPage.nextCursor;
+    hasMore = data.initialPage.hasMore;
+    filterType =
+      data.filters.type === 'income' || data.filters.type === 'expense'
+        ? data.filters.type
+        : 'all';
+    filterCategory = data.filters.categoryId;
+    filterMonth = data.filters.month;
+    searchQuery = data.filters.q;
+  });
+
+  const typeSegments = [
+    { value: 'all', label: 'All' },
+    { value: 'income', label: 'Income' },
+    { value: 'expense', label: 'Expenses' }
+  ] as const;
+
+  const categoryOptions = $derived([
+    { value: '', label: 'All categories' },
+    ...data.categories.map((c) => ({ value: c.id, label: c.name }))
+  ]);
+
+  function formatMonthLabel(ym: string): string {
+    const [y, m] = ym.split('-').map((n) => Number.parseInt(n, 10)) as [number, number];
+    const dt = new Date(Date.UTC(y, m - 1, 15));
+    return new Intl.DateTimeFormat(preferences.locale, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC'
+    }).format(dt);
+  }
+
+  const monthOptions = $derived([
+    ...data.availableMonths.map((ym) => ({ value: ym, label: formatMonthLabel(ym) })),
+    { value: 'all', label: 'All time' }
+  ]);
+
+  const tableColumns = [
+    { key: 'date', label: 'Date' },
+    { key: 'what', label: 'What' },
+    { key: 'category', label: 'Category' },
+    { key: 'account', label: 'Account' },
+    { key: 'amount', label: 'Amount', align: 'right' as const },
+    { key: 'actions', label: '', align: 'right' as const }
+  ] as const;
+
+  function applyFilters(overrides?: {
+    type?: 'all' | 'income' | 'expense';
+    categoryId?: string;
+    month?: string;
+    q?: string;
+  }) {
+    const params = new URLSearchParams();
+    const t = overrides?.type ?? filterType;
+    const c = overrides?.categoryId ?? filterCategory;
+    const m = overrides?.month ?? filterMonth;
+    const q = (overrides?.q ?? searchQuery).trim();
+
+    if (t !== 'all') params.set('type', t);
+    if (c) params.set('categoryId', c);
+    if (m) params.set('month', m);
+    if (q) params.set('q', q);
+
+    const qs = params.toString();
+    void goto(qs ? `/money?${qs}` : '/money', { reset: false, replace: true });
+  }
+
+  function handleSearchInput(val: string) {
+    searchQuery = val;
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      applyFilters({ q: val });
+    }, 200);
+  }
+
+  async function loadMore() {
+    if (!hasMore || !nextCursor || loadingMore) return;
+    loadingMore = true;
+    try {
+      const params = new URLSearchParams();
+      if (filterType !== 'all') params.set('type', filterType);
+      if (filterCategory) params.set('categoryId', filterCategory);
+      if (filterMonth && filterMonth !== 'all') params.set('month', filterMonth);
+      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      params.set('cursorDate', nextCursor.date);
+      params.set('cursorId', nextCursor.id);
+      params.set('limit', '30');
+
+      const res = await fetch(`/api/transactions?${params.toString()}`);
+      if (!res.ok) return;
+      const nextPage = (await res.json()) as {
+        items: TransactionRow[];
+        nextCursor: TransactionCursor | null;
+        hasMore: boolean;
+      };
+      items = [...items, ...nextPage.items];
+      nextCursor = nextPage.nextCursor;
+      hasMore = nextPage.hasMore;
+    } finally {
+      loadingMore = false;
+    }
+  }
+
+  async function removeTransaction(row: TransactionRow) {
+    const res = await fetch(`/api/transactions/${row.id}`, { method: 'DELETE' });
+    if (!res.ok) return;
+    items = items.filter((item) =>
+      row.transferGroupId
+        ? item.transferGroupId !== row.transferGroupId
+        : item.id !== row.id
+    );
+    await invalidateAll();
+    showUndoToast('Moved to Trash', async () => {
+      await fetch(`/api/transactions/${row.id}/restore`, { method: 'POST' });
+      await invalidateAll();
+      showToast('Entry restored');
+    });
+  }
+</script>
+
+<svelte:head>
+  <title>Money | {APP_NAME}</title>
+</svelte:head>
+
+<div class="money-page">
+  <div class="page-head">
+    <h1>Money in, money out</h1>
+    <div class="page-head__actions">
+      <Button variant="primary" onclick={() => quickAddModal.openNew()}>
+        <Plus size={18} weight="bold" aria-hidden="true" />
+        <span>Add expense</span>
+      </Button>
+    </div>
+  </div>
+
+  <!-- 3 KPI Cards -->
+  <div class="kpi-grid">
+    <section class="peel-card kpi-card" aria-label="Income">
+      <p class="kpi-card__label">
+        {filterMonth === 'all' ? 'Total in' : 'In this month'}
+      </p>
+      <p class="kpi-card__value font-display">
+        <MoneyAmount
+          cents={data.summary.inThisMonthCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          hideWholeDecimals
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="kpi-card__sub">
+        {data.summary.incomeCount} {data.summary.incomeCount === 1 ? 'payment' : 'payments'}
+      </p>
+    </section>
+
+    <section class="peel-card kpi-card" aria-label="Spent">
+      <p class="kpi-card__label">Spent</p>
+      <p class="kpi-card__value font-display">
+        <MoneyAmount
+          cents={data.summary.spentCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          hideWholeDecimals
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="kpi-card__sub">
+        {data.summary.spentCategoryCount}
+        {data.summary.spentCategoryCount === 1 ? 'category' : 'categories'}
+      </p>
+    </section>
+
+    <section class="peel-card peel-card--lime kpi-card" aria-label="Spendable balance">
+      <p class="kpi-card__label">Spendable balance</p>
+      <p class="kpi-card__value font-display">
+        <MoneyAmount
+          cents={data.summary.spendableBalanceCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="kpi-card__sub kpi-card__sub--ink">across spendable accounts</p>
+    </section>
+  </div>
+
+  <!-- Transactions Card -->
+  <section class="peel-card ledger-card" aria-label="Transactions">
+    <search class="filters">
+      <div class="filters__segment">
+        <SegmentedControl
+          ariaLabel="Filter by entry type"
+          options={typeSegments}
+          value={filterType}
+          onchange={(next) => {
+            filterType = next;
+            applyFilters({ type: next });
+          }}
+        />
+      </div>
+
+      <div class="filters__field">
+        <label for="money-search" class="filters__label">Search</label>
+        <input
+          id="money-search"
+          type="search"
+          class="filters__input"
+          placeholder="lunch, rent..."
+          value={searchQuery}
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck={false}
+          oninput={(e) => handleSearchInput(e.currentTarget.value)}
+        />
+      </div>
+
+      <div class="filters__select">
+        <Select
+          id="money-category"
+          label="Category"
+          options={categoryOptions}
+          value={filterCategory}
+          onchange={(next) => {
+            filterCategory = next;
+            applyFilters({ categoryId: next });
+          }}
+        />
+      </div>
+
+      <div class="filters__select">
+        <Select
+          id="money-month"
+          label="Month"
+          options={monthOptions}
+          value={filterMonth}
+          onchange={(next) => {
+            filterMonth = next;
+            applyFilters({ month: next });
+          }}
+        />
+      </div>
+    </search>
+
+    {#if items.length === 0}
+      <EmptyState
+        title="No entries match"
+        description={searchQuery || filterCategory || filterType !== 'all'
+          ? 'Try clearing a filter or switching to another month.'
+          : 'Add your first expense or income to start tracking your balance.'}
+      >
+        {#snippet action()}
+          <Button variant="primary" onclick={() => quickAddModal.openNew()}>+ Add expense</Button>
+        {/snippet}
+      </EmptyState>
+    {:else}
+      <Table caption="Transactions list" columns={tableColumns}>
+        {#each items as row (row.id)}
+          <tr>
+            <td data-label="Date" class="cell-muted">
+              {formatShortDate(row.date, preferences.locale)}
+            </td>
+            <th scope="row" data-label="What" class="cell-what">{row.description}</th>
+            <td data-label="Category">
+              {#if row.type === 'transfer'}
+                <Chip tone="sky">Transfer</Chip>
+              {:else if row.categoryName}
+                <Chip tone={row.type === 'income' ? 'lime' : 'neutral'}>{row.categoryName}</Chip>
+              {:else}
+                <span class="cell-muted">—</span>
+              {/if}
+            </td>
+            <td data-label="Account" class="cell-muted">{row.accountName}</td>
+            <td
+              data-label="Amount"
+              class="cell-amount"
+              class:cell-amount--income={row.type === 'income'}
+            >
+              <MoneyAmount
+                cents={row.signedAmountCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                showSign
+                blurred={preferences.blurAmounts}
+              />
+            </td>
+            <td class="cell-actions">
+              <div class="row-actions">
+                {#if row.type !== 'transfer'}
+                  <button
+                    type="button"
+                    class="row-icon-btn"
+                    aria-label="Edit {row.description}"
+                    onclick={() =>
+                      quickAddModal.openEdit({
+                        id: row.id,
+                        type: row.type === 'income' ? 'income' : 'expense',
+                        signedAmountCents: row.signedAmountCents,
+                        date: row.date,
+                        description: row.description,
+                        categoryId: row.categoryId,
+                        accountId: row.accountId,
+                        notes: row.notes
+                      })}
+                  >
+                    <PencilSimple size={16} weight="bold" aria-hidden="true" />
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="row-icon-btn row-icon-btn--danger"
+                  aria-label="Delete {row.description}"
+                  onclick={() => void removeTransaction(row)}
+                >
+                  <Trash size={16} weight="bold" aria-hidden="true" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        {/each}
+      </Table>
+
+      <div class="ledger-foot">
+        <p class="ledger-foot__count">
+          Showing {items.length} {items.length === 1 ? 'entry' : 'entries'}
+        </p>
+
+        {#if hasMore}
+          <Button variant="outline" disabled={loadingMore} onclick={() => void loadMore()}>
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .money-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .page-head__actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .kpi-card__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .peel-card--lime .kpi-card__label {
+    color: var(--ink);
+  }
+
+  .kpi-card__value {
+    font-size: clamp(1.9rem, 3vw, 2.5rem);
+    line-height: 1.08;
+  }
+
+  .kpi-card__sub {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .kpi-card__sub--ink {
+    color: var(--ink);
+    opacity: 0.85;
+  }
+
+  .ledger-card {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: auto minmax(180px, 1.3fr) minmax(150px, 1fr) minmax(170px, 1fr);
+    gap: 12px;
+    align-items: end;
+  }
+
+  .filters__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .filters__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .filters__input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: var(--radius-input);
+    border: 1.5px solid var(--border);
+    background-color: var(--raised);
+    color: var(--text);
+    font-size: max(1rem, 1em);
+  }
+
+  .filters__input::placeholder {
+    color: var(--muted);
+  }
+
+  .cell-what {
+    font-weight: 600;
+    text-align: start;
+  }
+
+  .cell-muted {
+    color: var(--muted);
+  }
+
+  .cell-amount {
+    text-align: end;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .cell-amount--income {
+    color: var(--lime);
+  }
+
+  :global(:root[data-theme='light']) .cell-amount--income {
+    color: var(--text);
+  }
+
+  .cell-actions {
+    text-align: end;
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .row-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .row-icon-btn:hover {
+    background-color: var(--raised-hover);
+    color: var(--text);
+  }
+
+  .row-icon-btn--danger:hover {
+    color: var(--coral-text);
+  }
+
+  .ledger-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 4px;
+  }
+
+  .ledger-foot__count {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  @media (max-width: 900px) {
+    .kpi-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .filters {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .filters__segment {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .filters {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

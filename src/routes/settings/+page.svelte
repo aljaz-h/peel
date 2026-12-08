@@ -1,14 +1,26 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
+  import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
+  import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Plus from 'phosphor-svelte/lib/Plus';
+  import Trash from 'phosphor-svelte/lib/Trash';
+  import { dndzone, type DndEvent } from 'svelte-dnd-action';
+  import { flip } from 'svelte/animate';
   import { APP_NAME, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
   import {
     Button,
+    Chip,
     Field,
+    Modal,
+    MoneyAmount,
     SegmentedControl,
     Select,
     Switch,
     showToast
   } from '#lib/components/ui';
+  import type { AccountType, AccountWithBalance } from '#lib/server/queries/accounts';
+  import type { CategoryRecord } from '#lib/server/queries/categories';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
   import type { ActionData, PageData } from './$types';
 
@@ -19,16 +31,47 @@
 
   let { data, form }: Props = $props();
 
+  // Looks state
   let theme = $state<ThemeChoice>('dark');
   let currencyCode = $state('EUR');
   let blurAmounts = $state(false);
+
+  // Account password state
   let currentPassword = $state('');
   let newPassword = $state('');
+
+  // Account modal state
+  let accountModalOpen = $state(false);
+  let editingAccount = $state<AccountWithBalance | null>(null);
+  let acctName = $state('');
+  let acctType = $state<AccountType>('checking');
+  let acctStarting = $state('0.00');
+  let acctSpendable = $state(true);
+
+  // Category state (drag + keyboard reorderable with svelte-dnd-action)
+  let expenseCategories = $state<CategoryRecord[]>([]);
+  let incomeCategories = $state<CategoryRecord[]>([]);
+  let newCategoryName = $state('');
+  let newCategoryKind = $state<'expense' | 'income'>('expense');
+  let renamingCat = $state<CategoryRecord | null>(null);
+  let renameValue = $state('');
+
+  // Restore backup modal state
+  let restoreModalOpen = $state(false);
+  let restoreError = $state<string | null>(null);
+  let restoring = $state(false);
+  let backupFileInput = $state<HTMLInputElement | null>(null);
+
+  // Delete all data modal state
+  let deleteModalOpen = $state(false);
+  let deleteConfirm = $state('');
 
   $effect(() => {
     theme = data.settings.theme;
     currencyCode = data.settings.currencyCode;
     blurAmounts = data.settings.blurAmounts;
+    expenseCategories = data.allCategories.filter((c) => c.kind === 'expense' && !c.archivedAt);
+    incomeCategories = data.allCategories.filter((c) => c.kind === 'income' && !c.archivedAt);
   });
 
   const themeOptions = [
@@ -41,6 +84,92 @@
     value: c.code,
     label: c.label
   }));
+
+  const accountTypeOptions = [
+    { value: 'checking', label: 'Bank / Checking' },
+    { value: 'card', label: 'Card' },
+    { value: 'cash', label: 'Cash' },
+    { value: 'savings', label: 'Savings' }
+  ] as const;
+
+  const categoryKindOptions = [
+    { value: 'expense', label: 'Expense' },
+    { value: 'income', label: 'Income' }
+  ] as const;
+
+  function openNewAccount() {
+    editingAccount = null;
+    acctName = '';
+    acctType = 'checking';
+    acctStarting = '0.00';
+    acctSpendable = true;
+    accountModalOpen = true;
+  }
+
+  function openEditAccount(acct: AccountWithBalance) {
+    editingAccount = acct;
+    acctName = acct.name;
+    acctType = acct.type;
+    acctStarting = (acct.startingBalanceCents / 100).toFixed(2);
+    acctSpendable = acct.isSpendable;
+    accountModalOpen = true;
+  }
+
+  function handleDndConsider(e: CustomEvent<DndEvent<CategoryRecord>>) {
+    expenseCategories = e.detail.items;
+  }
+
+  async function handleDndFinalize(e: CustomEvent<DndEvent<CategoryRecord>>) {
+    expenseCategories = e.detail.items;
+    const orderedIds = expenseCategories.map((c) => c.id);
+    const res = await fetch('/api/categories/reorder', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orderedIds })
+    });
+    if (res.ok) {
+      await invalidateAll();
+      showToast('Category order saved');
+    }
+  }
+
+  async function handleRestoreSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    restoreError = null;
+    const file = backupFileInput?.files?.[0];
+    if (!file) {
+      restoreError = 'Choose a Peel JSON backup file.';
+      return;
+    }
+
+    restoring = true;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const res = await fetch('/api/backup/restore', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(parsed)
+      });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        restored?: { transactions: number };
+        error?: string;
+      } | null;
+
+      if (!res.ok || !body?.ok) {
+        restoreError = body?.error ?? 'Could not restore backup.';
+        return;
+      }
+      restoreModalOpen = false;
+      await invalidateAll();
+      showToast(`Restored ${body.restored?.transactions ?? 0} transactions`);
+    } catch {
+      restoreError = 'Selected file is not valid JSON.';
+    } finally {
+      restoring = false;
+    }
+  }
 </script>
 
 <svelte:head>
@@ -53,7 +182,7 @@
   </div>
 
   <div class="settings-grid">
-    <!-- Looks card (No payday field in Phase 1 until recurring income rule exists in Phase 2) -->
+    <!-- Looks (No payday field in Phase 1 until recurring income rule exists in Phase 2) -->
     <section class="peel-card settings-card" aria-labelledby="looks-heading">
       <h2 id="looks-heading">Looks</h2>
 
@@ -109,8 +238,220 @@
       </form>
     </section>
 
-    <!-- Account card -->
-    <section class="peel-card settings-card" aria-labelledby="account-heading">
+    <!-- Your data -->
+    <section class="peel-card settings-card" aria-labelledby="data-heading">
+      <div class="card-head-row">
+        <h2 id="data-heading">Your data</h2>
+        <span class="muted">stays on your server</span>
+      </div>
+
+      <p class="muted">Take it with you any time.</p>
+
+      <div class="data-actions">
+        <Button href="/api/export/csv" variant="secondary">Export CSV</Button>
+        <Button href="/api/backup" variant="secondary">Full backup</Button>
+        <Button variant="outline" onclick={() => { restoreError = null; restoreModalOpen = true; }}>
+          Import or restore
+        </Button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="trash-row">
+        <div>
+          <p class="row-title">Trash</p>
+          <p class="muted">
+            {data.trashCount === 0
+              ? 'No deleted entries'
+              : `${data.trashCount} deleted ${data.trashCount === 1 ? 'entry' : 'entries'}`}
+          </p>
+        </div>
+        <Button href="/trash" variant="outline" size="sm">
+          <Trash size={16} weight="bold" aria-hidden="true" />
+          <span>Open Trash</span>
+        </Button>
+      </div>
+    </section>
+
+    <!-- Accounts -->
+    <section id="accounts" class="peel-card settings-card" aria-labelledby="accounts-heading">
+      <div class="card-head-row">
+        <h2 id="accounts-heading">Accounts</h2>
+        <Button variant="secondary" size="sm" onclick={openNewAccount}>
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          <span>Add account</span>
+        </Button>
+      </div>
+
+      <div class="item-list">
+        {#each data.allAccounts as acct (acct.id)}
+          <div class="item-row" class:item-row--archived={Boolean(acct.archivedAt)}>
+            <div class="item-row__info">
+              <div class="item-row__title">
+                <span>{acct.name}</span>
+                {#if acct.archivedAt}
+                  <Chip tone="neutral">Archived</Chip>
+                {:else if acct.isSpendable}
+                  <Chip tone="lime">Spendable</Chip>
+                {:else}
+                  <Chip tone="sky">Savings / excluded</Chip>
+                {/if}
+              </div>
+              <p class="muted tabular-nums">
+                Balance:
+                <MoneyAmount
+                  cents={acct.balanceCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  blurred={preferences.blurAmounts}
+                />
+              </p>
+            </div>
+
+            <div class="item-row__actions">
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label="Edit {acct.name}"
+                onclick={() => openEditAccount(acct)}
+              >
+                <PencilSimple size={18} weight="bold" aria-hidden="true" />
+              </button>
+
+              <form
+                method="POST"
+                action="?/toggleArchiveAccount"
+                use:enhance={() => {
+                  return async ({ result, update }) => {
+                    await update();
+                    if (result.type === 'success') {
+                      showToast(acct.archivedAt ? 'Account restored' : 'Account archived');
+                    }
+                  };
+                }}
+              >
+                <input type="hidden" name="id" value={acct.id} />
+                <input type="hidden" name="archived" value={acct.archivedAt ? 'false' : 'true'} />
+                <Button type="submit" variant="outline" size="sm">
+                  {acct.archivedAt ? 'Restore' : 'Archive'}
+                </Button>
+              </form>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+
+    <!-- Categories (drag & keyboard reorderable with svelte-dnd-action) -->
+    <section id="categories" class="peel-card settings-card" aria-labelledby="categories-heading">
+      <div class="card-head-row">
+        <h2 id="categories-heading">Categories</h2>
+        <span class="muted">Drag or Space + Arrows to reorder</span>
+      </div>
+
+      <div
+        class="dnd-list"
+        aria-label="Expense categories"
+        use:dndzone={{
+          items: expenseCategories,
+          flipDurationMs: 180,
+          dropTargetStyle: {}
+        }}
+        onconsider={handleDndConsider}
+        onfinalize={(e) => void handleDndFinalize(e)}
+      >
+        {#each expenseCategories as cat (cat.id)}
+          <div class="item-row dnd-row" animate:flip={{ duration: 180 }}>
+            <div class="dnd-row__left">
+              <DotsSixVertical size={18} weight="bold" class="drag-icon" aria-hidden="true" />
+              <span class="row-title">{cat.name}</span>
+            </div>
+
+            <div class="item-row__actions">
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label="Rename {cat.name}"
+                onclick={() => {
+                  renamingCat = cat;
+                  renameValue = cat.name;
+                }}
+              >
+                <PencilSimple size={16} weight="bold" aria-hidden="true" />
+              </button>
+
+              <form
+                method="POST"
+                action="?/toggleArchiveCategory"
+                use:enhance={() => {
+                  return async ({ result, update }) => {
+                    await update();
+                    if (result.type === 'success') showToast('Category archived');
+                  };
+                }}
+              >
+                <input type="hidden" name="id" value={cat.id} />
+                <input type="hidden" name="archived" value="true" />
+                <button type="submit" class="icon-btn icon-btn--danger" aria-label="Archive {cat.name}">
+                  <Trash size={16} weight="bold" aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+          </div>
+        {/each}
+      </div>
+
+      {#if incomeCategories.length > 0}
+        <div class="income-cats">
+          <span class="control-label">Income categories</span>
+          <div class="chip-wrap">
+            {#each incomeCategories as ic (ic.id)}
+              <Chip tone="lime">{ic.name}</Chip>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <form
+        method="POST"
+        action="?/createCategory"
+        class="add-cat-form"
+        use:enhance={() => {
+          return async ({ result, update }) => {
+            await update();
+            if (result.type === 'success') {
+              newCategoryName = '';
+              showToast('Category added');
+            }
+          };
+        }}
+      >
+        <div class="add-cat-form__row">
+          <Field
+            id="new-category-name"
+            name="name"
+            label="New category"
+            bind:value={newCategoryName}
+            placeholder="e.g. Health"
+            required
+          />
+          <Select
+            id="new-category-kind"
+            name="kind"
+            label="Kind"
+            options={categoryKindOptions}
+            bind:value={newCategoryKind}
+          />
+        </div>
+        <Button type="submit" variant="secondary" size="sm">
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          <span>Add category</span>
+        </Button>
+      </form>
+    </section>
+
+    <!-- Account -->
+    <section class="peel-card settings-card settings-card--wide" aria-labelledby="account-heading">
       <div class="card-head-row">
         <h2 id="account-heading">Account</h2>
         <span class="muted">Signed in as {data.user?.username}</span>
@@ -119,7 +460,7 @@
       <form
         method="POST"
         action="?/changePassword"
-        class="card-form"
+        class="card-form password-form"
         use:enhance={() => {
           return async ({ result, update }) => {
             await update();
@@ -131,34 +472,46 @@
           };
         }}
       >
-        <Field
-          id="settings-current-password"
-          name="currentPassword"
-          type="password"
-          label="Current password"
-          bind:value={currentPassword}
-          placeholder="your current password"
-          required
-          autocomplete="current-password"
-          error={form?.passwordErrors?.currentPassword ?? null}
-        />
+        <div class="two-col">
+          <Field
+            id="settings-current-password"
+            name="currentPassword"
+            type="password"
+            label="Current password"
+            bind:value={currentPassword}
+            placeholder="your current password"
+            required
+            autocomplete="current-password"
+            error={form?.passwordErrors?.currentPassword ?? null}
+          />
 
-        <Field
-          id="settings-new-password"
-          name="newPassword"
-          type="password"
-          label="New password"
-          hint="At least {MIN_PASSWORD_LENGTH} characters."
-          bind:value={newPassword}
-          placeholder="At least {MIN_PASSWORD_LENGTH} characters"
-          required
-          minlength={MIN_PASSWORD_LENGTH}
-          autocomplete="new-password"
-          error={form?.passwordErrors?.newPassword ?? null}
-        />
+          <Field
+            id="settings-new-password"
+            name="newPassword"
+            type="password"
+            label="New password"
+            hint="At least {MIN_PASSWORD_LENGTH} characters."
+            bind:value={newPassword}
+            placeholder="At least {MIN_PASSWORD_LENGTH} characters"
+            required
+            minlength={MIN_PASSWORD_LENGTH}
+            autocomplete="new-password"
+            error={form?.passwordErrors?.newPassword ?? null}
+          />
+        </div>
 
         <div class="card-actions">
           <Button type="submit" variant="secondary">Change password</Button>
+          <Button
+            type="button"
+            variant="danger"
+            onclick={() => {
+              deleteConfirm = '';
+              deleteModalOpen = true;
+            }}
+          >
+            Delete all data
+          </Button>
         </div>
       </form>
 
@@ -170,6 +523,175 @@
     </section>
   </div>
 </div>
+
+<!-- Add/Edit Account Modal -->
+<Modal
+  bind:open={accountModalOpen}
+  title={editingAccount ? `Edit ${editingAccount.name}` : 'Add account'}
+  maxWidth="460px"
+>
+  <form
+    method="POST"
+    action={editingAccount ? '?/updateAccount' : '?/createAccount'}
+    class="card-form"
+    use:enhance={() => {
+      return async ({ result, update }) => {
+        await update();
+        if (result.type === 'success') {
+          accountModalOpen = false;
+          showToast(editingAccount ? 'Account updated' : 'Account added');
+        }
+      };
+    }}
+  >
+    {#if editingAccount}
+      <input type="hidden" name="id" value={editingAccount.id} />
+    {/if}
+
+    <Field
+      id="acct-name"
+      name="name"
+      label="Account name"
+      bind:value={acctName}
+      placeholder="e.g. Savings"
+      required
+    />
+
+    <Select
+      id="acct-type"
+      name="type"
+      label="Type"
+      options={accountTypeOptions}
+      bind:value={acctType}
+    />
+
+    <Field
+      id="acct-starting"
+      name="startingBalance"
+      label="Starting balance"
+      bind:value={acctStarting}
+      inputmode="decimal"
+      placeholder="0.00"
+    />
+
+    <Switch
+      id="acct-spendable"
+      name="isSpendable"
+      label="Include in spendable balance"
+      description="Turn off for savings or reserve accounts."
+      bind:checked={acctSpendable}
+    />
+
+    <div class="card-actions">
+      <Button type="submit" variant="primary">Save account</Button>
+    </div>
+  </form>
+</Modal>
+
+<!-- Rename Category Modal -->
+<Modal
+  open={renamingCat !== null}
+  onOpenChange={(open) => {
+    if (!open) renamingCat = null;
+  }}
+  title="Rename category"
+  maxWidth="400px"
+>
+  {#if renamingCat}
+    <form
+      method="POST"
+      action="?/renameCategory"
+      class="card-form"
+      use:enhance={() => {
+        return async ({ result, update }) => {
+          await update();
+          if (result.type === 'success') {
+            renamingCat = null;
+            showToast('Category renamed');
+          }
+        };
+      }}
+    >
+      <input type="hidden" name="id" value={renamingCat.id} />
+      <Field
+        id="rename-cat-input"
+        name="name"
+        label="Category name"
+        bind:value={renameValue}
+        required
+      />
+      <Button type="submit" variant="primary">Save name</Button>
+    </form>
+  {/if}
+</Modal>
+
+<!-- Restore Backup Modal -->
+<Modal
+  bind:open={restoreModalOpen}
+  title="Restore from backup"
+  description="Replaces your current accounts, categories, and transactions with a Peel backup file."
+  maxWidth="460px"
+>
+  <form class="card-form" onsubmit={(e) => void handleRestoreSubmit(e)}>
+    <div class="control-block">
+      <label for="backup-file" class="control-label">Peel backup file (.json)</label>
+      <input
+        id="backup-file"
+        bind:this={backupFileInput}
+        type="file"
+        accept="application/json,.json"
+        class="file-input"
+        required
+      />
+    </div>
+
+    {#if restoreError}
+      <p class="inline-error" role="alert">{restoreError}</p>
+    {/if}
+
+    <div class="card-actions">
+      <Button type="submit" variant="primary" disabled={restoring}>
+        {restoring ? 'Restoring…' : 'Restore backup'}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<!-- Delete All Data Confirmation Modal -->
+<Modal
+  bind:open={deleteModalOpen}
+  title="Delete all financial data"
+  description="This permanently erases all transactions, custom accounts, and custom categories. Download a full backup first."
+  maxWidth="440px"
+>
+  <form
+    method="POST"
+    action="?/deleteAllData"
+    class="card-form"
+    use:enhance={() => {
+      return async ({ result, update }) => {
+        await update();
+        if (result.type === 'success') {
+          deleteModalOpen = false;
+          showToast('All financial data deleted');
+        }
+      };
+    }}
+  >
+    <Field
+      id="delete-confirm-input"
+      name="confirmText"
+      label="Type DELETE to confirm"
+      bind:value={deleteConfirm}
+      placeholder="DELETE"
+      required
+      error={form?.deleteError ?? null}
+    />
+    <Button type="submit" variant="danger" disabled={deleteConfirm !== 'DELETE'}>
+      Delete all data
+    </Button>
+  </form>
+</Modal>
 
 <style>
   .settings {
@@ -195,12 +717,16 @@
   .settings-card {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 18px;
+  }
+
+  .settings-card--wide {
+    grid-column: 1 / -1;
   }
 
   .card-head-row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
@@ -214,7 +740,7 @@
   .card-form {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
 
   .control-block {
@@ -222,6 +748,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+    width: 100%;
   }
 
   .control-label {
@@ -230,11 +757,140 @@
     color: var(--muted);
   }
 
-  .card-actions {
+  .card-actions,
+  .data-actions {
     display: flex;
     flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .trash-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    margin-top: 4px;
+  }
+
+  .row-title {
+    font-weight: 600;
+    font-size: 0.9375rem;
+  }
+
+  .item-list,
+  .dnd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .item-row--archived {
+    opacity: 0.6;
+  }
+
+  .item-row__info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .item-row__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    flex-wrap: wrap;
+  }
+
+  .item-row__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .dnd-row {
+    cursor: grab;
+  }
+
+  .dnd-row__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dnd-row :global(.drag-icon) {
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .icon-btn:hover {
+    background-color: var(--raised-hover);
+    color: var(--text);
+  }
+
+  .icon-btn--danger:hover {
+    color: var(--coral-text);
+  }
+
+  .income-cats {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .chip-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .add-cat-form {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .add-cat-form__row,
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+  }
+
+  .file-input {
+    width: 100%;
+    padding: 12px;
+    border-radius: var(--radius-input);
+    border: 1.5px solid var(--border);
+    background-color: var(--raised);
+    color: var(--text);
   }
 
   .divider {
@@ -249,7 +905,9 @@
   }
 
   @media (max-width: 860px) {
-    .settings-grid {
+    .settings-grid,
+    .two-col,
+    .add-cat-form__row {
       grid-template-columns: 1fr;
     }
   }

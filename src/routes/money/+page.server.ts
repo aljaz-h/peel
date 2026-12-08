@@ -1,0 +1,49 @@
+import { todayInTimezone } from '#lib/domain/dates';
+import { getDbHandle } from '#lib/server/db';
+import {
+  getMonthSummary,
+  listAvailableMonths,
+  listTransactionsPage
+} from '#lib/server/queries/transactions';
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ locals, url }) => {
+  const ownerId = locals.user!.id;
+  const handle = getDbHandle();
+  const today = todayInTimezone(locals.settings.timezone);
+  const currentMonth = today.slice(0, 7);
+
+  const typeParam = url.searchParams.get('type') ?? 'all';
+  const type =
+    typeParam === 'income' || typeParam === 'expense' || typeParam === 'transfer'
+      ? typeParam
+      : 'all';
+
+  const categoryId = url.searchParams.get('categoryId') || null;
+  const monthParam = url.searchParams.get('month');
+  const month = monthParam === 'all' ? null : monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : currentMonth;
+  const q = url.searchParams.get('q')?.trim() || null;
+
+  const page = listTransactionsPage(handle, ownerId, {
+    type,
+    categoryId,
+    month,
+    q,
+    limit: 30
+  });
+
+  const summary = getMonthSummary(handle, ownerId, month);
+  const availableMonths = listAvailableMonths(handle, ownerId, currentMonth);
+
+  return {
+    initialPage: page,
+    summary,
+    availableMonths,
+    filters: {
+      type,
+      categoryId: categoryId ?? '',
+      month: month ?? 'all',
+      q: q ?? ''
+    }
+  };
+};

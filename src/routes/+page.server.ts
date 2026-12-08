@@ -1,26 +1,18 @@
-import { and, count, eq, isNull } from 'drizzle-orm';
-import { getDb } from '#lib/server/db';
-import { accounts, categories } from '#lib/server/db/schema';
+import { todayInTimezone } from '#lib/domain/dates';
+import { getDbHandle } from '#lib/server/db';
+import { getMonthSummary } from '#lib/server/queries/transactions';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
   const ownerId = locals.user!.id;
-  const db = getDb();
+  const handle = getDbHandle();
+  const today = todayInTimezone(locals.settings.timezone);
+  const currentMonth = today.slice(0, 7);
 
-  const accountRow = db
-    .select({ total: count() })
-    .from(accounts)
-    .where(and(eq(accounts.ownerId, ownerId), isNull(accounts.archivedAt)))
-    .get();
-
-  const categoryRow = db
-    .select({ total: count() })
-    .from(categories)
-    .where(and(eq(categories.ownerId, ownerId), isNull(categories.archivedAt)))
-    .get();
+  const summary = getMonthSummary(handle, ownerId, currentMonth);
 
   return {
-    accountCount: accountRow?.total ?? 0,
-    categoryCount: categoryRow?.total ?? 0
+    currentMonth,
+    summary
   };
 };

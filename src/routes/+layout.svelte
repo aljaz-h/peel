@@ -5,6 +5,7 @@
 
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
+  import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
   import AppShell from '#lib/components/layout/AppShell.svelte';
   import { ToastHost } from '#lib/components/ui';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
@@ -40,6 +41,11 @@
   <AppShell>
     {@render children()}
   </AppShell>
+  <AddExpenseModal
+    accounts={data.accounts}
+    categories={data.categories}
+    today={data.today}
+  />
 {:else}
   {@render children()}
 {/if}
