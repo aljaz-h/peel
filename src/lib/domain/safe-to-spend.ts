@@ -72,17 +72,18 @@ export function computeSafeToSpend(input: {
     .map((g) => ({ id: g.id, name: g.name, reservedCents: g.savedCents }));
   const reservedGoalSavingsCents = reservedGoals.reduce((s, g) => s + g.reservedCents, 0);
 
-  // 3. Unpaid bills in the current pay cycle [lastPaydayDate, nextPaydayDate):
-  // includes overdue unpaid bills from this cycle + upcoming bills due strictly before next payday
-  const cycleStart = payday.lastPaydayDate;
+  // 3. ALL unpaid bills due strictly before next payday, including overdue bills from any earlier cycle.
+  // Skipped occurrences (override.action === 'skip') and paid occurrences (present in paidMap) are excluded.
   const windowEnd = addDays(payday.nextPaydayDate, -1); // strictly < nextPaydayDate
 
   const unpaidBills: RecurringOccurrence[] = [];
   for (const rule of input.rules) {
     if (rule.kind === 'income') continue;
+    const ruleStart = addDays(rule.anchorDate, -45);
+    if (ruleStart > windowEnd) continue;
     const occs = generateRuleOccurrences(
       rule,
-      cycleStart,
+      ruleStart,
       windowEnd,
       input.today,
       input.overrides,

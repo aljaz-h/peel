@@ -1,4 +1,3 @@
-import { addDays, addMonthsAnchored } from '#lib/domain/dates';
 import { buildForecastSeries, type ForecastPoint } from '#lib/domain/forecast';
 import {
   computeSafeToSpend,
@@ -37,12 +36,9 @@ export function getOwnerFinancialOverview(
   const payday = getOwnerPaydayWindow(handle, ownerId, today);
   const horizonMonths = options?.horizonMonths ?? 3;
 
-  const paidMap = getPaidOccurrenceMap(
-    handle,
-    ownerId,
-    addDays(payday.lastPaydayDate, -45),
-    addMonthsAnchored(today, horizonMonths + 1)
-  );
+  // Load all non-deleted paid recurring occurrences (uses partial index idx_tx_owner_recurring_occ)
+  // so historical overdue checks never treat an older paid bill as unpaid.
+  const paidMap = getPaidOccurrenceMap(handle, ownerId);
 
   const goals = listGoalsWithDetails(handle, ownerId, payday.lastPaydayDate);
 

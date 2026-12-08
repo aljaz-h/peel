@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeSafeToSpend } from '#lib/domain/safe-to-spend';
-import type { RecurringRuleSpec } from '#lib/domain/recurrence';
+import type { OccurrenceOverride, RecurringRuleSpec } from '#lib/domain/recurrence';
 
 const paydayRule: RecurringRuleSpec = {
   id: 'pay-1',
@@ -27,7 +27,7 @@ const billDueBefore: RecurringRuleSpec = {
   kind: 'subscription',
   isMainPayday: false,
   amountCents: 2900,
-  anchorDate: '2026-01-15'
+  anchorDate: '2026-12-15'
 };
 
 const billDueOnPayday: RecurringRuleSpec = {
@@ -37,7 +37,7 @@ const billDueOnPayday: RecurringRuleSpec = {
   kind: 'bill',
   isMainPayday: false,
   amountCents: 4000,
-  anchorDate: '2026-01-20'
+  anchorDate: '2026-11-20'
 };
 
 const overdueBill: RecurringRuleSpec = {
@@ -47,7 +47,7 @@ const overdueBill: RecurringRuleSpec = {
   kind: 'bill',
   isMainPayday: false,
   amountCents: 1800,
-  anchorDate: '2026-01-05'
+  anchorDate: '2026-12-05'
 };
 
 describe('safe to spend calculation', () => {
@@ -100,6 +100,65 @@ describe('safe to spend calculation', () => {
     expect(res.plannedGoalsCents).toBe(11_000);
     expect(res.safeToSpendCents).toBe(64_300);
     expect(res.payday.daysUntilPayday).toBe(12);
+  });
+
+  it('includes ALL unpaid overdue bills from earlier pay cycles while excluding paid and skipped ones', () => {
+    const multiCycleBill: RecurringRuleSpec = {
+      ...paydayRule,
+      id: 'bill-electric',
+      name: 'Electricity',
+      kind: 'bill',
+      isMainPayday: false,
+      amountCents: 5_000,
+      anchorDate: '2026-09-10' // Sep 10, Oct 10, Nov 10 (all prior cycles!), Dec 10 (current cycle)
+    };
+
+    const overrides: OccurrenceOverride[] = [
+      // Oct 10 was explicitly skipped -> must NOT count
+      {
+        recurringRuleId: 'bill-electric',
+        originalDueDate: '2026-10-10',
+        action: 'skip',
+        rescheduledDate: null
+      }
+    ];
+
+    // Sep 10 was already paid -> must NOT count
+    // Nov 10 (prior cycle, overdue!) and Dec 10 (current cycle, upcoming) remain unpaid -> BOTH must count!
+    const paidMap = new Map<string, string>([['bill-electric:2026-09-10', 'tx-sep-elec']]);
+
+    // Also include a second bill overdue from 3 cycles ago (Aug 01) with zero payments or skips
+    const ancientOverdueBill: RecurringRuleSpec = {
+      ...paydayRule,
+      id: 'bill-water',
+      name: 'Water',
+      kind: 'bill',
+      isMainPayday: false,
+      amountCents: 2_500,
+      frequency: 'quarterly',
+      anchorDate: '2026-08-01' // Aug 1 and Nov 1 -> BOTH unpaid & overdue from earlier cycles!
+    };
+
+    const res = computeSafeToSpend({
+      today: '2026-12-08',
+      accounts: [{ id: 'bank', name: 'Bank', balanceCents: 100_000, isSpendable: true }],
+      rules: [paydayRule, multiCycleBill, ancientOverdueBill],
+      overrides,
+      paidMap,
+      goals: []
+    });
+
+    const unpaidKeys = res.unpaidBills.map((b) => `${b.ruleId}:${b.originalDueDate}`);
+    expect(unpaidKeys).toEqual([
+      'bill-water:2026-08-01',
+      'bill-water:2026-11-01',
+      'bill-electric:2026-11-10',
+      'bill-electric:2026-12-10'
+    ]);
+    // 25.00 + 25.00 + 50.00 + 50.00 = 150.00
+    expect(res.unpaidBillsCents).toBe(15_000);
+    expect(res.safeToSpendCents).toBe(85_000);
+    expect(res.unpaidBills.filter((b) => b.isOverdue)).toHaveLength(3);
   });
 
   it('never counts a paid bill twice and allows negative Safe to spend', () => {
