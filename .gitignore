@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.svelte-kit/
+build/
+
+# Local SQLite database & backups
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Tests
+playwright-report/
+test-results/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
