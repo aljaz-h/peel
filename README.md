@@ -4,7 +4,12 @@ Peel is a private, self-hosted personal finance web app designed around one calm
 
 - **Zero third-party requests**: Self-hosted fonts (Bricolage Grotesque & Figtree), bundled icons/charts, no telemetry, no analytics, no ads.
 - **Exact money & date math**: Integer cents everywhere (never floating point), `YYYY-MM-DD` calendar dates in your timezone, 31st-of-month clamping and leap-year handling.
-- **Safe to spend & forecast**: `Safe to spend = spendable balances − reserved spendable goal savings − unpaid bills due before next payday (plus overdue) − remaining planned goal contributions`. Tap Safe to spend for the full itemized breakdown, and inspect a 1–12 month striped forecast timeline.
+- **Safe to spend & forecast**: `Safe to spend = spendable balances − reserved spendable goal savings − unpaid bills due before next payday (plus overdue) − virtual bill cushions − money you owe due before payday − remaining planned goal contributions`. Tap Safe to spend for the full itemized breakdown, and inspect a 1–12 month striped forecast timeline.
+- **Effortless daily flow**: Balance check (missing entry or undoable +/- adjustments kept out of stats), auto-categories, one-tap favorites, and a `Ctrl+K` / `Cmd+K` command bar with preview + Undo.
+- **Smarter planning**: "Can I afford it?" (`Yes` / `Tight` / `Not yet`), dismissable Low point warnings, yearly/quarterly virtual bill cushions, subscription spotting, and monthly category limits (quiet until 80%).
+- **Security**: Optional TOTP two-factor authentication (secrets encrypted at rest with `SECRETS_KEY`, local SVG QR, 8 one-time recovery codes, rate-limited), passkeys (WebAuthn, requires HTTPS + stable `ORIGIN`), and a server-side CLI recovery command (`node scripts/reset-2fa.mjs <username>`).
+- **Richer entries**: Split purchases across categories (parts sum to exact total; account charged once; stats & limits use the parts), owner-only receipt photos under `/data/receipts` (auto-rotated via EXIF and stripped of GPS/camera metadata; iOS Safari auto-converts HEIC to JPEG on upload), `.zip` backups when receipts exist (older `.json` and `.peelenc` still restore), and Owed & owing tracking with partial payments and due dates.
+- **Check-ins & fun (opt-in, Home stays calm)**: Optional 3-step Weekly check-in, local on-device Monthly recap PNG export (amounts hidden by default), and optional guilt-free No-spend streaks (bills & transfers never break a streak).
 - **Fast at scale**: SQLite WAL mode with Drizzle ORM, covering balance index, keyset cursor pagination, and owner-scoped FTS5 search — tested with 500,000 transactions under 300 ms.
 - **PWA & offline-ready**: Installable on desktop and phones, offline read cache, and IndexedDB queued expense entry with client-generated UUIDs for idempotent sync.
 
@@ -20,7 +25,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 docker compose up -d --build
 ```
 
-Open `http://localhost:3000` (or your HTTPS domain) to complete first-run setup. All persistent data (`peel.db`, WAL files, and encrypted backups) lives in the single mounted `/data` volume (`peel_data`).
+Open `http://localhost:3000` (or your HTTPS domain) to complete first-run setup. All persistent data (`peel.db`, WAL files, `/data/receipts`, and backups) lives in the single mounted `/data` volume (`peel_data`). See [docs/vps.md](docs/vps.md) for VPS deployment, safe upgrades, rollback, and 2FA CLI recovery.
 
 ---
 

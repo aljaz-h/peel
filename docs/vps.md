@@ -155,6 +155,8 @@ curl -fsS http://127.0.0.1:3000/api/health
 
 **Alternative rollback via `.peelenc` encrypted backup:** If you prefer restoring from an encrypted backup file, roll back the git commit, start Peel, open **Settings → Your data → Import or restore**, select your `.peelenc` file, and enter your `BACKUP_PASSPHRASE`.
 
+> **Receipt photos & `.zip` backups:** Uploaded receipt photos are stored under `/data/receipts/<owner-id>/` inside the same `peel_data` Docker volume (EXIF/GPS metadata stripped, orientation preserved). When any receipt exists, plain downloads switch automatically from `.json` to `.zip` (and `.peelenc` encrypts the entire `.zip` archive) so receipts travel with your backups. Older `.json` and `.peelenc` backups continue to restore cleanly.
+
 ---
 
 ## 5. Copying Backups Off the VPS
