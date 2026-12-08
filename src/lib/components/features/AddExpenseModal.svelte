@@ -20,6 +20,7 @@
     type HistorySuggestion
   } from '#lib/domain/quick-entry';
   import type { UnpaidBillMatch } from '#lib/domain/recurrence';
+  import { enqueueOfflineTransaction } from '#lib/offline/queue';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
 
@@ -241,24 +242,54 @@
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random()}`;
 
-      const res = await fetch('/api/transactions', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: txType,
-          amountCents: cents,
-          date,
-          description: cleanDesc,
-          categoryId: txType === 'transfer' ? null : categoryId,
-          accountId,
-          toAccountId: txType === 'transfer' ? toAccountId : null,
-          notes: notes.trim() || null,
+      const payload = {
+        type: txType,
+        amountCents: cents,
+        date,
+        description: cleanDesc,
+        categoryId: txType === 'transfer' ? null : categoryId,
+        accountId,
+        toAccountId: txType === 'transfer' ? toAccountId : null,
+        notes: notes.trim() || null,
+        clientId,
+        recurringRuleId: linkChoice?.recurringRuleId ?? null,
+        recurringDueDate: linkChoice?.recurringDueDate ?? null,
+        repeatMonthly: txType !== 'transfer' ? repeatMonthly : false
+      };
+
+      let res: Response;
+      try {
+        res = await fetch('/api/transactions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      } catch {
+        // Offline fallback: queue in IndexedDB with clientId so retry never duplicates
+        await enqueueOfflineTransaction({
           clientId,
-          recurringRuleId: linkChoice?.recurringRuleId ?? null,
-          recurringDueDate: linkChoice?.recurringDueDate ?? null,
-          repeatMonthly: txType !== 'transfer' ? repeatMonthly : false
-        })
-      });
+          type: payload.type,
+          amountCents: payload.amountCents,
+          date: payload.date,
+          description: payload.description,
+          categoryId: payload.categoryId,
+          accountId: payload.accountId,
+          toAccountId: payload.toAccountId,
+          notes: payload.notes,
+          repeatMonthly: payload.repeatMonthly,
+          queuedAt: Date.now()
+        });
+        if (keepOpen) {
+          quickEntry = '';
+          amountStr = '';
+          description = '';
+          notes = '';
+        } else {
+          quickAddModal.close();
+        }
+        showToast('Saved offline — will sync automatically');
+        return;
+      }
 
       const data = (await res.json().catch(() => null)) as {
         id?: string;

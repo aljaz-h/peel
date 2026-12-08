@@ -4,7 +4,17 @@ import { z } from 'zod';
 import { getCurrencyOption, SUPPORTED_CURRENCIES } from '#lib/config';
 import { isValidIsoDate } from '#lib/domain/dates';
 import type { DatabaseHandle } from '../db';
-import { accounts, categories, transactions, userSettings } from '../db/schema';
+import {
+  accounts,
+  categories,
+  goalContributions,
+  goals,
+  recurringOccurrenceOverrides,
+  recurringPriceHistory,
+  recurringRules,
+  transactions,
+  userSettings
+} from '../db/schema';
 
 const allowedCurrencies = new Set(SUPPORTED_CURRENCIES.map((c) => c.code));
 
@@ -13,7 +23,15 @@ const BackupSettingsSchema = z.object({
   locale: z.string().min(2).max(20),
   timezone: z.string().min(1).max(100),
   theme: z.enum(['dark', 'light', 'system']),
-  blurAmounts: z.boolean()
+  blurAmounts: z.boolean(),
+  remindBeforeDays: z.number().int().min(0).max(30).optional(),
+  notifyBillReminders: z.boolean().optional(),
+  notifyPriceChanges: z.boolean().optional(),
+  notifyEmailEnabled: z.boolean().optional(),
+  notifyEmailBackup: z.boolean().optional(),
+  notifyWeeklySummary: z.boolean().optional(),
+  autoBackupEnabled: z.boolean().optional(),
+  autoBackupRetention: z.number().int().min(1).max(365).optional()
 });
 
 const BackupAccountSchema = z.object({
@@ -38,6 +56,48 @@ const BackupCategorySchema = z.object({
   createdAt: z.number().int()
 });
 
+const BackupRecurringRuleSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(160),
+  kind: z.enum(['subscription', 'bill', 'income']),
+  isMainPayday: z.boolean(),
+  amountCents: z.number().int().positive(),
+  frequency: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']),
+  anchorDate: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD anchorDate'),
+  endDate: z.string().refine(isValidIsoDate, 'Invalid YYYY-MM-DD endDate').nullable(),
+  categoryId: z.string().nullable(),
+  accountId: z.string().min(1),
+  status: z.enum(['active', 'trial', 'paused', 'cancelled']),
+  trialEndsOn: z.string().refine(isValidIsoDate).nullable(),
+  cancelByDate: z.string().refine(isValidIsoDate).nullable(),
+  remindDaysBefore: z.number().int().nullable(),
+  autoPost: z.boolean(),
+  notes: z.string().nullable(),
+  deletedAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int()
+});
+
+const BackupPriceHistorySchema = z.object({
+  id: z.string().min(1).max(128),
+  recurringRuleId: z.string().min(1),
+  oldAmountCents: z.number().int().positive(),
+  newAmountCents: z.number().int().positive(),
+  effectiveDate: z.string().refine(isValidIsoDate),
+  acknowledgedAt: z.number().int().nullable(),
+  createdAt: z.number().int()
+});
+
+const BackupOverrideSchema = z.object({
+  id: z.string().min(1).max(128),
+  recurringRuleId: z.string().min(1),
+  originalDueDate: z.string().refine(isValidIsoDate),
+  action: z.enum(['skip', 'reschedule']),
+  rescheduledDate: z.string().refine(isValidIsoDate).nullable(),
+  note: z.string().nullable(),
+  createdAt: z.number().int()
+});
+
 const BackupTransactionSchema = z
   .object({
     id: z.string().min(1).max(128),
@@ -49,6 +109,8 @@ const BackupTransactionSchema = z
     description: z.string().min(1).max(500),
     categoryId: z.string().nullable(),
     accountId: z.string().min(1),
+    recurringRuleId: z.string().nullable().optional(),
+    recurringDueDate: z.string().refine(isValidIsoDate).nullable().optional(),
     importHash: z.string().nullable(),
     notes: z.string().nullable(),
     deletedAt: z.number().int().nullable(),
@@ -63,13 +125,44 @@ const BackupTransactionSchema = z
     'Transaction sign does not match type'
   );
 
+const BackupGoalSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  accountId: z.string().min(1),
+  targetCents: z.number().int().positive(),
+  savedCents: z.number().int().min(0),
+  monthlyContributionCents: z.number().int().min(0),
+  contributionDay: z.number().int().min(1).max(31).nullable(),
+  targetDate: z.string().refine(isValidIsoDate).nullable(),
+  sortOrder: z.number().int(),
+  completedAt: z.number().int().nullable(),
+  deletedAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int()
+});
+
+const BackupGoalContributionSchema = z.object({
+  id: z.string().min(1).max(128),
+  goalId: z.string().min(1),
+  amountCents: z.number().int().refine((n) => n !== 0),
+  linkedTransactionId: z.string().nullable(),
+  date: z.string().refine(isValidIsoDate),
+  note: z.string().nullable(),
+  createdAt: z.number().int()
+});
+
 export const PeelBackupSchema = z.object({
-  format: z.literal('peel-backup-v1'),
+  format: z.enum(['peel-backup-v1', 'peel-backup-v2']),
   exportedAt: z.string(),
   settings: BackupSettingsSchema,
   accounts: z.array(BackupAccountSchema).min(1),
   categories: z.array(BackupCategorySchema),
-  transactions: z.array(BackupTransactionSchema)
+  transactions: z.array(BackupTransactionSchema),
+  recurringRules: z.array(BackupRecurringRuleSchema).optional(),
+  recurringPriceHistory: z.array(BackupPriceHistorySchema).optional(),
+  recurringOccurrenceOverrides: z.array(BackupOverrideSchema).optional(),
+  goals: z.array(BackupGoalSchema).optional(),
+  goalContributions: z.array(BackupGoalContributionSchema).optional()
 });
 
 export type PeelBackupPayload = z.infer<typeof PeelBackupSchema>;
@@ -113,6 +206,60 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(categories.ownerId, ownerId))
     .all();
 
+  const ownerRecurringRules = handle.db
+    .select({
+      id: recurringRules.id,
+      name: recurringRules.name,
+      kind: recurringRules.kind,
+      isMainPayday: recurringRules.isMainPayday,
+      amountCents: recurringRules.amountCents,
+      frequency: recurringRules.frequency,
+      anchorDate: recurringRules.anchorDate,
+      endDate: recurringRules.endDate,
+      categoryId: recurringRules.categoryId,
+      accountId: recurringRules.accountId,
+      status: recurringRules.status,
+      trialEndsOn: recurringRules.trialEndsOn,
+      cancelByDate: recurringRules.cancelByDate,
+      remindDaysBefore: recurringRules.remindDaysBefore,
+      autoPost: recurringRules.autoPost,
+      notes: recurringRules.notes,
+      deletedAt: recurringRules.deletedAt,
+      createdAt: recurringRules.createdAt,
+      updatedAt: recurringRules.updatedAt
+    })
+    .from(recurringRules)
+    .where(eq(recurringRules.ownerId, ownerId))
+    .all();
+
+  const ownerPriceHistory = handle.db
+    .select({
+      id: recurringPriceHistory.id,
+      recurringRuleId: recurringPriceHistory.recurringRuleId,
+      oldAmountCents: recurringPriceHistory.oldAmountCents,
+      newAmountCents: recurringPriceHistory.newAmountCents,
+      effectiveDate: recurringPriceHistory.effectiveDate,
+      acknowledgedAt: recurringPriceHistory.acknowledgedAt,
+      createdAt: recurringPriceHistory.createdAt
+    })
+    .from(recurringPriceHistory)
+    .where(eq(recurringPriceHistory.ownerId, ownerId))
+    .all();
+
+  const ownerOverrides = handle.db
+    .select({
+      id: recurringOccurrenceOverrides.id,
+      recurringRuleId: recurringOccurrenceOverrides.recurringRuleId,
+      originalDueDate: recurringOccurrenceOverrides.originalDueDate,
+      action: recurringOccurrenceOverrides.action,
+      rescheduledDate: recurringOccurrenceOverrides.rescheduledDate,
+      note: recurringOccurrenceOverrides.note,
+      createdAt: recurringOccurrenceOverrides.createdAt
+    })
+    .from(recurringOccurrenceOverrides)
+    .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))
+    .all();
+
   const ownerTransactions = handle.db
     .select({
       id: transactions.id,
@@ -124,6 +271,8 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       description: transactions.description,
       categoryId: transactions.categoryId,
       accountId: transactions.accountId,
+      recurringRuleId: transactions.recurringRuleId,
+      recurringDueDate: transactions.recurringDueDate,
       importHash: transactions.importHash,
       notes: transactions.notes,
       deletedAt: transactions.deletedAt,
@@ -134,19 +283,66 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(transactions.ownerId, ownerId))
     .all();
 
+  const ownerGoals = handle.db
+    .select({
+      id: goals.id,
+      name: goals.name,
+      accountId: goals.accountId,
+      targetCents: goals.targetCents,
+      savedCents: goals.savedCents,
+      monthlyContributionCents: goals.monthlyContributionCents,
+      contributionDay: goals.contributionDay,
+      targetDate: goals.targetDate,
+      sortOrder: goals.sortOrder,
+      completedAt: goals.completedAt,
+      deletedAt: goals.deletedAt,
+      createdAt: goals.createdAt,
+      updatedAt: goals.updatedAt
+    })
+    .from(goals)
+    .where(eq(goals.ownerId, ownerId))
+    .all();
+
+  const ownerGoalContribs = handle.db
+    .select({
+      id: goalContributions.id,
+      goalId: goalContributions.goalId,
+      amountCents: goalContributions.amountCents,
+      linkedTransactionId: goalContributions.linkedTransactionId,
+      date: goalContributions.date,
+      note: goalContributions.note,
+      createdAt: goalContributions.createdAt
+    })
+    .from(goalContributions)
+    .where(eq(goalContributions.ownerId, ownerId))
+    .all();
+
   return {
-    format: 'peel-backup-v1',
+    format: 'peel-backup-v2',
     exportedAt: new Date().toISOString(),
     settings: {
       currencyCode: currency.code,
       locale: settingsRow?.locale ?? currency.locale,
       timezone: settingsRow?.timezone ?? 'UTC',
       theme: settingsRow?.theme ?? 'dark',
-      blurAmounts: settingsRow?.blurAmounts ?? false
+      blurAmounts: settingsRow?.blurAmounts ?? false,
+      remindBeforeDays: settingsRow?.remindBeforeDays ?? 2,
+      notifyBillReminders: settingsRow?.notifyBillReminders ?? true,
+      notifyPriceChanges: settingsRow?.notifyPriceChanges ?? true,
+      notifyEmailEnabled: settingsRow?.notifyEmailEnabled ?? false,
+      notifyEmailBackup: settingsRow?.notifyEmailBackup ?? false,
+      notifyWeeklySummary: settingsRow?.notifyWeeklySummary ?? false,
+      autoBackupEnabled: settingsRow?.autoBackupEnabled ?? false,
+      autoBackupRetention: settingsRow?.autoBackupRetention ?? 14
     },
     accounts: ownerAccounts,
     categories: ownerCategories,
-    transactions: ownerTransactions
+    recurringRules: ownerRecurringRules,
+    recurringPriceHistory: ownerPriceHistory,
+    recurringOccurrenceOverrides: ownerOverrides,
+    transactions: ownerTransactions,
+    goals: ownerGoals,
+    goalContributions: ownerGoalContribs
   };
 }
 
@@ -154,12 +350,45 @@ export function restoreOwnerBackup(
   handle: DatabaseHandle,
   ownerId: string,
   rawPayload: unknown
-): { accounts: number; categories: number; transactions: number } {
+): {
+  accounts: number;
+  categories: number;
+  transactions: number;
+  recurringRules: number;
+  goals: number;
+} {
   const parsed = PeelBackupSchema.parse(rawPayload);
+  const rulesList = parsed.recurringRules ?? [];
+  const priceHistoryList = parsed.recurringPriceHistory ?? [];
+  const overridesList = parsed.recurringOccurrenceOverrides ?? [];
+  const goalsList = parsed.goals ?? [];
+  const contribsList = parsed.goalContributions ?? [];
 
   // Verify foreign key references inside the backup payload before mutating anything
   const accountIds = new Set(parsed.accounts.map((a) => a.id));
   const categoryIds = new Set(parsed.categories.map((c) => c.id));
+  const ruleIds = new Set(rulesList.map((r) => r.id));
+  const goalIds = new Set(goalsList.map((g) => g.id));
+  const txIds = new Set(parsed.transactions.map((t) => t.id));
+
+  for (const r of rulesList) {
+    if (!accountIds.has(r.accountId)) {
+      throw new Error(`Backup recurring rule references missing account ID: ${r.accountId}`);
+    }
+    if (r.categoryId !== null && !categoryIds.has(r.categoryId)) {
+      throw new Error(`Backup recurring rule references missing category ID: ${r.categoryId}`);
+    }
+  }
+  for (const ph of priceHistoryList) {
+    if (!ruleIds.has(ph.recurringRuleId)) {
+      throw new Error(`Backup price history references missing recurring rule ID: ${ph.recurringRuleId}`);
+    }
+  }
+  for (const ov of overridesList) {
+    if (!ruleIds.has(ov.recurringRuleId)) {
+      throw new Error(`Backup override references missing recurring rule ID: ${ov.recurringRuleId}`);
+    }
+  }
   for (const tx of parsed.transactions) {
     if (!accountIds.has(tx.accountId)) {
       throw new Error(`Backup references missing account ID: ${tx.accountId}`);
@@ -167,19 +396,51 @@ export function restoreOwnerBackup(
     if (tx.categoryId !== null && !categoryIds.has(tx.categoryId)) {
       throw new Error(`Backup references missing category ID: ${tx.categoryId}`);
     }
+    if (tx.recurringRuleId && !ruleIds.has(tx.recurringRuleId)) {
+      throw new Error(`Backup transaction references missing recurring rule ID: ${tx.recurringRuleId}`);
+    }
+  }
+  for (const g of goalsList) {
+    if (!accountIds.has(g.accountId)) {
+      throw new Error(`Backup goal references missing account ID: ${g.accountId}`);
+    }
+  }
+  for (const gc of contribsList) {
+    if (!goalIds.has(gc.goalId)) {
+      throw new Error(`Backup goal contribution references missing goal ID: ${gc.goalId}`);
+    }
+    if (gc.linkedTransactionId && !txIds.has(gc.linkedTransactionId)) {
+      throw new Error(
+        `Backup goal contribution references missing transaction ID: ${gc.linkedTransactionId}`
+      );
+    }
   }
 
   // Remap IDs to fresh UUIDs so restoring cannot collide with another owner's PKs
   const acctMap = new Map<string, string>();
   const catMap = new Map<string, string>();
+  const ruleMap = new Map<string, string>();
+  const txIdMap = new Map<string, string>();
   const txGroupMap = new Map<string, string>();
+  const goalMap = new Map<string, string>();
 
   for (const a of parsed.accounts) acctMap.set(a.id, randomUUID());
   for (const c of parsed.categories) catMap.set(c.id, randomUUID());
+  for (const r of rulesList) ruleMap.set(r.id, randomUUID());
+  for (const t of parsed.transactions) txIdMap.set(t.id, randomUUID());
+  for (const g of goalsList) goalMap.set(g.id, randomUUID());
 
   const runRestore = handle.sqlite.transaction(() => {
     // Clear current owner's ledger data (triggers keep transactions_fts in sync)
+    handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
+    handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
+    handle.db
+      .delete(recurringOccurrenceOverrides)
+      .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))
+      .run();
+    handle.db.delete(recurringPriceHistory).where(eq(recurringPriceHistory.ownerId, ownerId)).run();
     handle.db.delete(transactions).where(eq(transactions.ownerId, ownerId)).run();
+    handle.db.delete(recurringRules).where(eq(recurringRules.ownerId, ownerId)).run();
     handle.db.delete(categories).where(eq(categories.ownerId, ownerId)).run();
     handle.db.delete(accounts).where(eq(accounts.ownerId, ownerId)).run();
 
@@ -192,6 +453,30 @@ export function restoreOwnerBackup(
         timezone: parsed.settings.timezone,
         theme: parsed.settings.theme,
         blurAmounts: parsed.settings.blurAmounts,
+        ...(parsed.settings.remindBeforeDays !== undefined
+          ? { remindBeforeDays: parsed.settings.remindBeforeDays }
+          : {}),
+        ...(parsed.settings.notifyBillReminders !== undefined
+          ? { notifyBillReminders: parsed.settings.notifyBillReminders }
+          : {}),
+        ...(parsed.settings.notifyPriceChanges !== undefined
+          ? { notifyPriceChanges: parsed.settings.notifyPriceChanges }
+          : {}),
+        ...(parsed.settings.notifyEmailEnabled !== undefined
+          ? { notifyEmailEnabled: parsed.settings.notifyEmailEnabled }
+          : {}),
+        ...(parsed.settings.notifyEmailBackup !== undefined
+          ? { notifyEmailBackup: parsed.settings.notifyEmailBackup }
+          : {}),
+        ...(parsed.settings.notifyWeeklySummary !== undefined
+          ? { notifyWeeklySummary: parsed.settings.notifyWeeklySummary }
+          : {}),
+        ...(parsed.settings.autoBackupEnabled !== undefined
+          ? { autoBackupEnabled: parsed.settings.autoBackupEnabled }
+          : {}),
+        ...(parsed.settings.autoBackupRetention !== undefined
+          ? { autoBackupRetention: parsed.settings.autoBackupRetention }
+          : {}),
         updatedAt: Date.now()
       })
       .where(eq(userSettings.ownerId, ownerId))
@@ -233,13 +518,74 @@ export function restoreOwnerBackup(
         .run();
     }
 
+    // Insert recurring rules, price history, and overrides
+    for (const r of rulesList) {
+      handle.db
+        .insert(recurringRules)
+        .values({
+          id: ruleMap.get(r.id)!,
+          ownerId,
+          name: r.name,
+          kind: r.kind,
+          isMainPayday: r.isMainPayday,
+          amountCents: r.amountCents,
+          frequency: r.frequency,
+          anchorDate: r.anchorDate,
+          endDate: r.endDate,
+          categoryId: r.categoryId ? catMap.get(r.categoryId)! : null,
+          accountId: acctMap.get(r.accountId)!,
+          status: r.status,
+          trialEndsOn: r.trialEndsOn,
+          cancelByDate: r.cancelByDate,
+          remindDaysBefore: r.remindDaysBefore,
+          autoPost: r.autoPost,
+          notes: r.notes,
+          deletedAt: r.deletedAt,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt
+        })
+        .run();
+    }
+
+    for (const ph of priceHistoryList) {
+      handle.db
+        .insert(recurringPriceHistory)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          recurringRuleId: ruleMap.get(ph.recurringRuleId)!,
+          oldAmountCents: ph.oldAmountCents,
+          newAmountCents: ph.newAmountCents,
+          effectiveDate: ph.effectiveDate,
+          acknowledgedAt: ph.acknowledgedAt,
+          createdAt: ph.createdAt
+        })
+        .run();
+    }
+
+    for (const ov of overridesList) {
+      handle.db
+        .insert(recurringOccurrenceOverrides)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          recurringRuleId: ruleMap.get(ov.recurringRuleId)!,
+          originalDueDate: ov.originalDueDate,
+          action: ov.action,
+          rescheduledDate: ov.rescheduledDate,
+          note: ov.note,
+          createdAt: ov.createdAt
+        })
+        .run();
+    }
+
     // Insert transactions in prepared statement for speed on large backups
     const insertTx = handle.sqlite.prepare(
       `INSERT INTO transactions (
          id, owner_id, client_id, type, signed_amount_cents, transfer_group_id,
-         date, description, category_id, account_id, import_hash, notes,
-         deleted_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         date, description, category_id, account_id, recurring_rule_id, recurring_due_date,
+         import_hash, notes, deleted_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
     for (const t of parsed.transactions) {
@@ -249,7 +595,7 @@ export function restoreOwnerBackup(
         txGroupMap.set(t.transferGroupId, mappedGroup);
       }
       insertTx.run(
-        randomUUID(),
+        txIdMap.get(t.id)!,
         ownerId,
         t.clientId,
         t.type,
@@ -259,12 +605,55 @@ export function restoreOwnerBackup(
         t.description,
         t.categoryId ? catMap.get(t.categoryId)! : null,
         acctMap.get(t.accountId)!,
+        t.recurringRuleId ? ruleMap.get(t.recurringRuleId)! : null,
+        t.recurringDueDate ?? null,
         t.importHash,
         t.notes,
         t.deletedAt,
         t.createdAt,
         t.updatedAt
       );
+    }
+
+    // Insert goals & goal contributions
+    for (const g of goalsList) {
+      handle.db
+        .insert(goals)
+        .values({
+          id: goalMap.get(g.id)!,
+          ownerId,
+          name: g.name,
+          accountId: acctMap.get(g.accountId)!,
+          targetCents: g.targetCents,
+          savedCents: g.savedCents,
+          monthlyContributionCents: g.monthlyContributionCents,
+          contributionDay: g.contributionDay,
+          targetDate: g.targetDate,
+          sortOrder: g.sortOrder,
+          completedAt: g.completedAt,
+          deletedAt: g.deletedAt,
+          createdAt: g.createdAt,
+          updatedAt: g.updatedAt
+        })
+        .run();
+    }
+
+    for (const gc of contribsList) {
+      handle.db
+        .insert(goalContributions)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          goalId: goalMap.get(gc.goalId)!,
+          amountCents: gc.amountCents,
+          linkedTransactionId: gc.linkedTransactionId
+            ? txIdMap.get(gc.linkedTransactionId)!
+            : null,
+          date: gc.date,
+          note: gc.note,
+          createdAt: gc.createdAt
+        })
+        .run();
     }
   });
 
@@ -273,14 +662,24 @@ export function restoreOwnerBackup(
   return {
     accounts: parsed.accounts.length,
     categories: parsed.categories.length,
-    transactions: parsed.transactions.length
+    transactions: parsed.transactions.length,
+    recurringRules: rulesList.length,
+    goals: goalsList.length
   };
 }
 
 export function deleteAllOwnerData(handle: DatabaseHandle, ownerId: string): void {
   const now = Date.now();
   const tx = handle.sqlite.transaction(() => {
+    handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
+    handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
+    handle.db
+      .delete(recurringOccurrenceOverrides)
+      .where(eq(recurringOccurrenceOverrides.ownerId, ownerId))
+      .run();
+    handle.db.delete(recurringPriceHistory).where(eq(recurringPriceHistory.ownerId, ownerId)).run();
     handle.db.delete(transactions).where(eq(transactions.ownerId, ownerId)).run();
+    handle.db.delete(recurringRules).where(eq(recurringRules.ownerId, ownerId)).run();
     handle.db.delete(categories).where(eq(categories.ownerId, ownerId)).run();
     handle.db.delete(accounts).where(eq(accounts.ownerId, ownerId)).run();
 

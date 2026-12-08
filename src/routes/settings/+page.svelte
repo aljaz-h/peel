@@ -8,6 +8,7 @@
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
   import { flip } from 'svelte/animate';
   import { APP_NAME, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+  import { formatShortDate } from '#lib/domain/dates';
   import {
     Button,
     Chip,
@@ -71,6 +72,100 @@
   // Delete all data modal state
   let deleteModalOpen = $state(false);
   let deleteConfirm = $state('');
+
+  // Notifications & SMTP state
+  let notifyBillReminders = $derived(data.notifications.notifyBillReminders);
+  let notifyPriceChanges = $derived(data.notifications.notifyPriceChanges);
+  let notifyEmailEnabled = $derived(data.notifications.notifyEmailEnabled);
+  let notifyEmailBackup = $derived(data.notifications.notifyEmailBackup);
+  let notifyWeeklySummary = $derived(data.notifications.notifyWeeklySummary);
+  let remindBeforeDays = $derived(String(data.notifications.remindBeforeDays));
+  let smtpHost = $derived(data.notifications.smtpHost);
+  let smtpPort = $derived(String(data.notifications.smtpPort));
+  let smtpUser = $derived(data.notifications.smtpUser);
+  let smtpPass = $state('');
+  let smtpFrom = $derived(data.notifications.smtpFrom);
+  let smtpTo = $derived(data.notifications.smtpTo);
+  let smtpSecure = $derived(data.notifications.smtpSecure);
+  let pushBusy = $state(false);
+
+  // Automatic encrypted backups state
+  let autoBackupEnabled = $derived(data.autoBackup.enabled);
+  let autoBackupRetention = $derived(String(data.autoBackup.retention));
+  let runningBackup = $state(false);
+
+  function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const out = new Uint8Array(new ArrayBuffer(rawData.length));
+    for (let i = 0; i < rawData.length; ++i) out[i] = rawData.charCodeAt(i);
+    return out;
+  }
+
+  async function enableWebPush() {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      showToast('Web Push requires a modern browser over HTTPS.');
+      return;
+    }
+    pushBusy = true;
+    try {
+      const keyRes = await fetch('/api/push/subscribe');
+      const keyData = (await keyRes.json()) as {
+        enabled: boolean;
+        publicKey?: string;
+        reason?: string;
+      };
+      if (!keyData.enabled || !keyData.publicKey) {
+        showToast(keyData.reason ?? 'Web Push is not configured on this server.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        showToast('Notification permission was declined.');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+      });
+      const jsonSub = sub.toJSON();
+      const saveRes = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: jsonSub.endpoint,
+          keys: jsonSub.keys
+        })
+      });
+      showToast(saveRes.ok ? 'Push notifications enabled' : 'Could not save push subscription');
+    } catch {
+      showToast('Could not enable Web Push (HTTPS required).');
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function runEncryptedBackupNow() {
+    runningBackup = true;
+    try {
+      const res = await fetch('/api/backup/encrypted', { method: 'POST' });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        fileName?: string;
+        error?: string;
+      } | null;
+      if (res.ok && body?.ok) {
+        await invalidateAll();
+        showToast(`Saved ${body.fileName}`);
+      } else {
+        showToast(body?.error ?? 'Could not run encrypted backup');
+      }
+    } finally {
+      runningBackup = false;
+    }
+  }
 
   $effect(() => {
     theme = data.settings.theme;
@@ -231,6 +326,17 @@
           bind:checked={blurAmounts}
         />
 
+        {#if data.payday.hasMainPaydayRule}
+          <div class="payday-info">
+            <span class="control-label">Main payday</span>
+            <p class="row-title">
+              {data.payday.mainPaydayName} · next on
+              {formatShortDate(data.payday.nextPaydayDate, preferences.locale)}
+            </p>
+            <a href="/subs" class="inline-link">Change or move next payday in Subs</a>
+          </div>
+        {/if}
+
         {#if form?.looksError}
           <p class="inline-error" role="alert">{form.looksError}</p>
         {/if}
@@ -257,6 +363,57 @@
           Import or restore
         </Button>
       </div>
+
+      <div class="divider"></div>
+
+      <form
+        method="POST"
+        action="?/saveAutoBackup"
+        class="card-form"
+        use:enhance={() => {
+          return async ({ result, update }) => {
+            await update({ reset: false });
+            if (result.type === 'success') showToast('Encrypted backup settings saved');
+          };
+        }}
+      >
+        <Switch
+          id="settings-autobackup"
+          name="autoBackupEnabled"
+          label="Automatic encrypted backups"
+          description="Encrypted with BACKUP_PASSPHRASE from .env and saved to /data/backups. Losing the passphrase means losing those backups."
+          bind:checked={autoBackupEnabled}
+        />
+        <div class="two-col">
+          <Field
+            id="settings-retention"
+            name="autoBackupRetention"
+            label="Keep last N backups"
+            inputmode="numeric"
+            bind:value={autoBackupRetention}
+          />
+          <div class="backup-status">
+            <span class="control-label">Passphrase</span>
+            <p class="muted">
+              {data.autoBackup.passphraseConfigured
+                ? 'Configured in .env'
+                : 'Not set (add BACKUP_PASSPHRASE to .env)'}
+            </p>
+          </div>
+        </div>
+        <div class="data-actions">
+          <Button type="submit" variant="secondary" size="sm">Save backup schedule</Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={runningBackup || !data.autoBackup.passphraseConfigured}
+            onclick={() => void runEncryptedBackupNow()}
+          >
+            {runningBackup ? 'Backing up…' : 'Run encrypted backup now'}
+          </Button>
+        </div>
+      </form>
 
       <div class="divider"></div>
 
@@ -450,6 +607,108 @@
           <Plus size={16} weight="bold" aria-hidden="true" />
           <span>Add category</span>
         </Button>
+      </form>
+    </section>
+
+    <!-- Notifications & SMTP -->
+    <section
+      id="notifications"
+      class="peel-card settings-card settings-card--wide"
+      aria-labelledby="notifications-heading"
+    >
+      <div class="card-head-row">
+        <h2 id="notifications-heading">Notifications & SMTP</h2>
+        <Button variant="secondary" size="sm" disabled={pushBusy} onclick={() => void enableWebPush()}>
+          {pushBusy ? 'Enabling…' : 'Enable browser push'}
+        </Button>
+      </div>
+
+      <form
+        method="POST"
+        action="?/saveNotifications"
+        class="card-form"
+        use:enhance={() => {
+          return async ({ result, update }) => {
+            await update({ reset: false });
+            if (result.type === 'success') {
+              smtpPass = '';
+              showToast('Notification settings saved');
+            }
+          };
+        }}
+      >
+        <div class="two-col">
+          <div class="card-form">
+            <Switch
+              id="notif-bills"
+              name="notifyBillReminders"
+              label="Bill reminders"
+              bind:checked={notifyBillReminders}
+            />
+            <Switch
+              id="notif-price"
+              name="notifyPriceChanges"
+              label="Price change warnings"
+              bind:checked={notifyPriceChanges}
+            />
+            <Switch
+              id="notif-email"
+              name="notifyEmailEnabled"
+              label="Also send email via SMTP"
+              bind:checked={notifyEmailEnabled}
+            />
+            <Switch
+              id="notif-backup"
+              name="notifyEmailBackup"
+              label="Email backup reminders"
+              bind:checked={notifyEmailBackup}
+            />
+            <Switch
+              id="notif-weekly"
+              name="notifyWeeklySummary"
+              label="Weekly summary"
+              bind:checked={notifyWeeklySummary}
+            />
+            <Field
+              id="notif-days"
+              name="remindBeforeDays"
+              label="Remind days before due date"
+              inputmode="numeric"
+              bind:value={remindBeforeDays}
+            />
+          </div>
+
+          <div class="card-form">
+            <div class="two-col">
+              <Field id="smtp-host" name="smtpHost" label="SMTP host" bind:value={smtpHost} placeholder="smtp.example.com" />
+              <Field id="smtp-port" name="smtpPort" label="Port" inputmode="numeric" bind:value={smtpPort} placeholder="587" />
+            </div>
+            <div class="two-col">
+              <Field id="smtp-user" name="smtpUser" label="SMTP username" bind:value={smtpUser} />
+              <Field
+                id="smtp-pass"
+                name="smtpPass"
+                type="password"
+                label="SMTP password"
+                bind:value={smtpPass}
+                placeholder={data.notifications.hasSmtpPass ? 'Saved (leave blank to keep)' : 'Optional'}
+              />
+            </div>
+            <div class="two-col">
+              <Field id="smtp-from" name="smtpFrom" label="From address" bind:value={smtpFrom} placeholder="peel@example.com" />
+              <Field id="smtp-to" name="smtpTo" label="Send reminders to" bind:value={smtpTo} placeholder="you@example.com" />
+            </div>
+            <Switch id="smtp-secure" name="smtpSecure" label="Use TLS (port 465)" bind:checked={smtpSecure} />
+          </div>
+        </div>
+
+        {#if form?.notifError}
+          <p class="inline-error" role="alert">{form.notifError}</p>
+        {/if}
+
+        <div class="card-actions">
+          <Button type="submit" variant="primary">Save notification settings</Button>
+        </div>
       </form>
     </section>
 
@@ -905,6 +1164,22 @@
     color: var(--coral-text);
     font-size: 0.875rem;
     font-weight: 500;
+  }
+
+  .payday-info,
+  .backup-status {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .inline-link {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--sky-text);
   }
 
   @media (max-width: 860px) {

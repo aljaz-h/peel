@@ -132,7 +132,7 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
     const backupRes = await page.request.get('/api/backup');
     expect(backupRes.status()).toBe(200);
     const backupText = await backupRes.text();
-    expect(backupText).toContain('"peel-backup-v1"');
+    expect(backupText).toContain('"peel-backup-v2"');
     expect(backupText).not.toContain('passwordHash');
 
     // Wipe all data

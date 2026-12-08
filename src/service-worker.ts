@@ -1,0 +1,101 @@
+/// <reference types="@sveltejs/kit" />
+/// <reference no-default-lib="true"/>
+/// <reference lib="esnext" />
+/// <reference lib="webworker" />
+
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
+
+const sw = self as unknown as ServiceWorkerGlobalScope;
+const STATIC_CACHE = `peel-static-${version}`;
+const PAGE_CACHE = `peel-pages-${version}`;
+const PRECACHE_URLS = [...immutable, ...assets];
+
+sw.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(STATIC_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => sw.skipWaiting())
+  );
+});
+
+sw.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== STATIC_CACHE && key !== PAGE_CACHE)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => sw.clients.claim())
+  );
+});
+
+sw.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== sw.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+
+  // Cache-first for immutable & static brand/font assets
+  if (PRECACHE_URLS.includes(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached ?? fetch(request))
+    );
+    return;
+  }
+
+  // Network-first with offline fallback cache for navigation / read views
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            void caches.open(PAGE_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          const fallback = await caches.match('/');
+          return fallback ?? new Response('Offline — Peel will sync when back online.', { status: 503 });
+        })
+    );
+  }
+});
+
+// Web Push notification handler
+sw.addEventListener('push', (event) => {
+  let payload = { title: 'Peel reminder', body: 'You have an upcoming bill.', url: '/subs' };
+  try {
+    if (event.data) {
+      payload = { ...payload, ...(event.data.json() as Partial<typeof payload>) };
+    }
+  } catch {
+    if (event.data) payload.body = event.data.text();
+  }
+
+  event.waitUntil(
+    sw.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      data: { url: payload.url }
+    })
+  );
+});
+
+sw.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data as { url?: string } | undefined)?.url ?? '/';
+  event.waitUntil(sw.clients.openWindow(targetUrl));
+});

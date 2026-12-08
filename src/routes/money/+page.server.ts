@@ -1,5 +1,6 @@
 import { todayInTimezone } from '#lib/domain/dates';
 import { getDbHandle } from '#lib/server/db';
+import { getOwnerFinancialOverview } from '#lib/server/queries/forecast';
 import {
   getMonthSummary,
   listAvailableMonths,
@@ -38,11 +39,16 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
   });
 
   const summary = getMonthSummary(handle, ownerId, month, spendableBalanceCents);
+  const overview = getOwnerFinancialOverview(handle, ownerId, today, {
+    horizonMonths: 1,
+    preloadedAccounts: accounts
+  });
   const availableMonths = listAvailableMonths(handle, ownerId, currentMonth);
 
   return {
     initialPage: page,
     summary,
+    safeToSpendCents: overview.safeToSpend.safeToSpendCents,
     availableMonths,
     filters: {
       type,

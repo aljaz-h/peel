@@ -26,6 +26,12 @@ import {
   restoreTransaction,
   softDeleteTransaction
 } from '#lib/server/queries/transactions';
+import {
+  createGoal,
+  listGoalsWithDetails,
+  recordGoalContribution
+} from '#lib/server/queries/goals';
+import { createRecurringRule, listRecurringRuleSpecs } from '#lib/server/queries/recurring';
 import { createInitialOwner } from '#lib/server/setup';
 
 describe('accounts, categories, ledger, cursor pagination, FTS5, and backup/restore', () => {
@@ -227,6 +233,7 @@ describe('accounts, categories, ledger, cursor pagination, FTS5, and backup/rest
     });
 
     const card = listAccountsWithBalances(handle, userId).find((a) => a.name === 'Card')!;
+    const bank = listAccountsWithBalances(handle, userId).find((a) => a.name === 'Bank')!;
     const food = listCategories(handle, userId).find((c) => c.name === 'Food')!;
 
     createTransaction(handle, userId, {
@@ -238,21 +245,53 @@ describe('accounts, categories, ledger, cursor pagination, FTS5, and backup/rest
       accountId: card.id
     });
 
+    createRecurringRule(handle, userId, {
+      name: 'Music',
+      kind: 'subscription',
+      amountCents: 1099,
+      frequency: 'monthly',
+      anchorDate: '2026-12-09',
+      accountId: card.id,
+      categoryId: food.id,
+      status: 'active'
+    });
+
+    const goalId = createGoal(handle, userId, {
+      name: 'Summer trip',
+      accountId: bank.id,
+      targetCents: 120_000,
+      monthlyContributionCents: 9_400
+    });
+    recordGoalContribution(handle, userId, {
+      goalId,
+      signedAmountCents: 10_000,
+      date: '2026-12-06'
+    });
+
     const backup = exportOwnerBackup(handle, userId);
-    expect(backup.format).toBe('peel-backup-v1');
+    expect(backup.format).toBe('peel-backup-v2');
     expect(backup.transactions).toHaveLength(1);
+    expect(backup.recurringRules).toHaveLength(1);
+    expect(backup.goals).toHaveLength(1);
+    expect(backup.goalContributions).toHaveLength(1);
     expect(JSON.stringify(backup)).not.toContain('passwordHash');
 
     // Wipe all owner data
     deleteAllOwnerData(handle, userId);
     expect(listTransactionsPage(handle, userId).items).toHaveLength(0);
+    expect(listRecurringRuleSpecs(handle, userId)).toHaveLength(0);
+    expect(listGoalsWithDetails(handle, userId, '2026-12-01')).toHaveLength(0);
 
-    // Restore from backup and verify FTS5 search works again!
+    // Restore from backup and verify FTS5 search, recurring rules, and goals all come back!
     const restored = restoreOwnerBackup(handle, userId, backup);
     expect(restored.transactions).toBe(1);
+    expect(restored.recurringRules).toBe(1);
+    expect(restored.goals).toBe(1);
     const hits = listTransactionsPage(handle, userId, { q: 'grocer' });
     expect(hits.items).toHaveLength(1);
     expect(hits.items[0]?.signedAmountCents).toBe(-4620);
+    expect(listRecurringRuleSpecs(handle, userId)[0]?.name).toBe('Music');
+    expect(listGoalsWithDetails(handle, userId, '2026-12-01')[0]?.savedCents).toBe(10_000);
 
     handle.sqlite.close();
   });

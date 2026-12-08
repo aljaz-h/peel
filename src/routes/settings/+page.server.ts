@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrencyOption, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+import { todayInTimezone } from '#lib/domain/dates';
 import { parseMoneyToCents } from '#lib/domain/money';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password';
 import {
@@ -13,8 +14,12 @@ import {
   shouldUseSecureCookie
 } from '#lib/server/auth/session';
 import { deleteAllOwnerData } from '#lib/server/backup';
+import { listEncryptedBackupsOnDisk } from '#lib/server/backup/encrypted';
+import { encryptSecret } from '#lib/server/crypto';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { users, userSettings } from '#lib/server/db/schema';
+import { getEnv } from '#lib/server/env';
+import { dispatchNotification } from '#lib/server/notifications';
 import {
   createAccount,
   setAccountArchived,
@@ -26,6 +31,7 @@ import {
   setCategoryArchived,
   updateCategory
 } from '#lib/server/queries/categories';
+import { getOwnerPaydayWindow } from '#lib/server/queries/recurring';
 import { listTrash } from '#lib/server/queries/transactions';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -98,10 +104,42 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     ...archivedRows.map((r) => ({ ...r, isSpendable: Boolean(r.isSpendable) }))
   ];
 
+  const settingsRow = handle.db
+    .select()
+    .from(userSettings)
+    .where(eq(userSettings.ownerId, ownerId))
+    .get();
+
+  const today = todayInTimezone(locals.settings.timezone);
+  const payday = getOwnerPaydayWindow(handle, ownerId, today);
+
   return {
     allAccounts,
     allCategories: listCategories(handle, ownerId, true),
-    trashCount: listTrash(handle, ownerId, 200).length
+    trashCount: listTrash(handle, ownerId, 200).length,
+    payday,
+    notifications: {
+      remindBeforeDays: settingsRow?.remindBeforeDays ?? 2,
+      notifyBillReminders: settingsRow?.notifyBillReminders ?? true,
+      notifyPriceChanges: settingsRow?.notifyPriceChanges ?? true,
+      notifyEmailEnabled: settingsRow?.notifyEmailEnabled ?? false,
+      notifyEmailBackup: settingsRow?.notifyEmailBackup ?? false,
+      notifyWeeklySummary: settingsRow?.notifyWeeklySummary ?? false,
+      smtpHost: settingsRow?.smtpHost ?? '',
+      smtpPort: settingsRow?.smtpPort ?? 587,
+      smtpUser: settingsRow?.smtpUser ?? '',
+      hasSmtpPass: Boolean(settingsRow?.smtpPassEnc),
+      smtpFrom: settingsRow?.smtpFrom ?? '',
+      smtpTo: settingsRow?.smtpTo ?? '',
+      smtpSecure: settingsRow?.smtpSecure ?? true
+    },
+    autoBackup: {
+      enabled: settingsRow?.autoBackupEnabled ?? false,
+      retention: settingsRow?.autoBackupRetention ?? 14,
+      passphraseConfigured: (process.env.BACKUP_PASSPHRASE ?? '').trim().length >= 8,
+      secretsKeyConfigured: Boolean(getEnv().secretsKeyHex),
+      files: listEncryptedBackupsOnDisk().slice(0, 5)
+    }
   };
 };
 
@@ -288,6 +326,83 @@ export const actions: Actions = {
     setSessionCookie(cookies, session.token, session.expiresAt, true, secure);
 
     return { passwordChanged: true };
+  },
+
+  saveNotifications: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const remindBeforeDays = Math.max(
+      0,
+      Math.min(30, Number.parseInt(String(formData.get('remindBeforeDays') ?? '2'), 10) || 2)
+    );
+    const smtpHost = String(formData.get('smtpHost') ?? '').trim() || null;
+    const smtpPortRaw = Number.parseInt(String(formData.get('smtpPort') ?? '587'), 10);
+    const smtpPort = Number.isFinite(smtpPortRaw) && smtpPortRaw > 0 ? smtpPortRaw : null;
+    const smtpUser = String(formData.get('smtpUser') ?? '').trim() || null;
+    const smtpPassRaw = String(formData.get('smtpPass') ?? '');
+    const smtpFrom = String(formData.get('smtpFrom') ?? '').trim() || null;
+    const smtpTo = String(formData.get('smtpTo') ?? '').trim() || null;
+    const smtpSecure = formData.get('smtpSecure') === 'true';
+
+    const updates: Partial<typeof userSettings.$inferInsert> = {
+      remindBeforeDays,
+      notifyBillReminders: formData.get('notifyBillReminders') === 'true',
+      notifyPriceChanges: formData.get('notifyPriceChanges') === 'true',
+      notifyEmailEnabled: formData.get('notifyEmailEnabled') === 'true',
+      notifyEmailBackup: formData.get('notifyEmailBackup') === 'true',
+      notifyWeeklySummary: formData.get('notifyWeeklySummary') === 'true',
+      smtpHost,
+      smtpPort,
+      smtpUser,
+      smtpFrom,
+      smtpTo,
+      smtpSecure,
+      updatedAt: Date.now()
+    };
+
+    if (smtpPassRaw.length > 0) {
+      if (!getEnv().secretsKeyHex) {
+        return fail(400, {
+          notifError: 'Set a 64-hex-char SECRETS_KEY in .env before saving an SMTP password.'
+        });
+      }
+      updates.smtpPassEnc = encryptSecret(smtpPassRaw);
+    }
+
+    getDb()
+      .update(userSettings)
+      .set(updates)
+      .where(eq(userSettings.ownerId, locals.user!.id))
+      .run();
+
+    return { notificationsSaved: true };
+  },
+
+  sendTestNotification: async ({ locals }) => {
+    const res = await dispatchNotification(getDbHandle(), locals.user!.id, {
+      title: 'Test notification',
+      body: 'Your Peel reminders are configured and working.',
+      url: '/settings'
+    });
+    return { testNotificationResult: res };
+  },
+
+  saveAutoBackup: async ({ request, locals }) => {
+    const formData = await request.formData();
+    const enabled = formData.get('autoBackupEnabled') === 'true';
+    const retention = Math.max(
+      1,
+      Math.min(365, Number.parseInt(String(formData.get('autoBackupRetention') ?? '14'), 10) || 14)
+    );
+    getDb()
+      .update(userSettings)
+      .set({
+        autoBackupEnabled: enabled,
+        autoBackupRetention: retention,
+        updatedAt: Date.now()
+      })
+      .where(eq(userSettings.ownerId, locals.user!.id))
+      .run();
+    return { autoBackupSaved: true };
   },
 
   deleteAllData: async ({ request, locals }) => {

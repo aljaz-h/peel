@@ -4,6 +4,7 @@
   import Plus from 'phosphor-svelte/lib/Plus';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { APP_NAME } from '#lib/config';
+  import CsvImportModal from '#lib/components/features/CsvImportModal.svelte';
   import {
     Button,
     Chip,
@@ -31,6 +32,7 @@
   let nextCursor = $state<TransactionCursor | null>(null);
   let hasMore = $state(false);
   let loadingMore = $state(false);
+  let importModalOpen = $state(false);
 
   let filterType = $state<'all' | 'income' | 'expense'>('all');
   let filterCategory = $state('');
@@ -168,6 +170,7 @@
   <div class="page-head">
     <h1>Money in, money out</h1>
     <div class="page-head__actions">
+      <Button variant="secondary" onclick={() => (importModalOpen = true)}>Import CSV</Button>
       <Button variant="primary" onclick={() => quickAddModal.openNew()}>
         <Plus size={18} weight="bold" aria-hidden="true" />
         <span>Add expense</span>
@@ -212,17 +215,22 @@
       </p>
     </section>
 
-    <section class="peel-card peel-card--lime kpi-card" aria-label="Spendable balance">
-      <p class="kpi-card__label">Spendable balance</p>
+    <section
+      class="peel-card kpi-card"
+      class:peel-card--lime={data.safeToSpendCents >= 0}
+      class:peel-card--coral={data.safeToSpendCents < 0}
+      aria-label="Free after bills"
+    >
+      <p class="kpi-card__label">Free after bills</p>
       <p class="kpi-card__value font-display">
         <MoneyAmount
-          cents={data.summary.spendableBalanceCents}
+          cents={data.safeToSpendCents}
           currencyCode={preferences.currencyCode}
           locale={preferences.locale}
           blurred={preferences.blurAmounts}
         />
       </p>
-      <p class="kpi-card__sub kpi-card__sub--ink">across spendable accounts</p>
+      <p class="kpi-card__sub kpi-card__sub--ink">safe to spend</p>
     </section>
   </div>
 
@@ -375,6 +383,8 @@
     {/if}
   </section>
 </div>
+
+<CsvImportModal bind:open={importModalOpen} accounts={data.accounts} />
 
 <style>
   .money-page {

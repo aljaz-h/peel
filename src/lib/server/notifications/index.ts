@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { APP_NAME } from '#lib/config';
 import { addDays, diffDays, todayInTimezone } from '#lib/domain/dates';
 import { formatCents } from '#lib/domain/money';
 import { decryptSecret, encryptSecret } from '../crypto';
+import { runEncryptedBackupToDisk } from '../backup/encrypted';
 import type { DatabaseHandle } from '../db';
 import {
   notificationLog,
@@ -300,6 +301,14 @@ export async function runOwnerMaintenancePass(
         dedupeKey: `price:${inc.id}`
       });
       if (res.webPushSent > 0 || res.emailSent) notificationsSent += 1;
+    }
+  }
+
+  if (settings.autoBackupEnabled && (process.env.BACKUP_PASSPHRASE ?? '').trim().length >= 8) {
+    try {
+      runEncryptedBackupToDisk(handle, ownerId);
+    } catch {
+      // Never interrupt maintenance pass
     }
   }
 

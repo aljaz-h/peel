@@ -7,6 +7,8 @@ import { createSession } from '../src/lib/server/auth/session';
 import { createDatabase, ensureFtsSetup } from '../src/lib/server/db';
 import { listAccountsWithBalances } from '../src/lib/server/queries/accounts';
 import { listCategories } from '../src/lib/server/queries/categories';
+import { createGoal, recordGoalContribution } from '../src/lib/server/queries/goals';
+import { createRecurringRule } from '../src/lib/server/queries/recurring';
 import {
   getMonthSummary,
   getQuickEntrySuggestions,
@@ -131,6 +133,53 @@ async function run() {
     WHERE deleted_at IS NULL;
   `);
   ensureFtsSetup(handle.sqlite);
+
+  // Seed realistic recurring rules (main payday + subscriptions) & goals so Home/Subs/Goals/What-if/Stats all run real work
+  const bankAcct = accts[0]!;
+  const cardAcct = accts[1] ?? bankAcct;
+  createRecurringRule(handle, userId, {
+    name: 'Paycheck',
+    kind: 'income',
+    isMainPayday: true,
+    amountCents: 245_000,
+    frequency: 'monthly',
+    anchorDate: '2026-12-20',
+    accountId: bankAcct.id,
+    categoryId: incomeCat.id,
+    status: 'active'
+  });
+  createRecurringRule(handle, userId, {
+    name: 'Music',
+    kind: 'subscription',
+    amountCents: 1099,
+    frequency: 'monthly',
+    anchorDate: '2026-12-09',
+    accountId: cardAcct.id,
+    categoryId: expenseCats[0]!.id,
+    status: 'active'
+  });
+  createRecurringRule(handle, userId, {
+    name: 'Gym',
+    kind: 'subscription',
+    amountCents: 2900,
+    frequency: 'monthly',
+    anchorDate: '2026-12-15',
+    accountId: cardAcct.id,
+    categoryId: expenseCats[1]?.id ?? expenseCats[0]!.id,
+    status: 'active'
+  });
+  const g1 = createGoal(handle, userId, {
+    name: 'Summer trip',
+    accountId: bankAcct.id,
+    targetCents: 120_000,
+    monthlyContributionCents: 9_400
+  });
+  recordGoalContribution(handle, userId, {
+    goalId: g1,
+    signedAmountCents: 45_000,
+    date: '2026-12-01'
+  });
+
   handle.sqlite.exec('ANALYZE;');
 
   const tFts = performance.now();
@@ -226,10 +275,14 @@ async function run() {
     }
 
     console.log('\nProduction Server HTTP Latency (500,000 rows, node build):');
-    await benchHttp('GET / (Home SSR)', '/');
+    await benchHttp('GET / (Home + Safe to spend + Forecast)', '/');
     await benchHttp('GET /money (Current month SSR)', '/money');
     await benchHttp('GET /money?month=all (All time SSR)', '/money?month=all');
     await benchHttp('GET /money?q=groceries (FTS5 SSR)', '/money?q=groceries');
+    await benchHttp('GET /subs (Subscriptions SSR)', '/subs');
+    await benchHttp('GET /goals (Goals SSR)', '/goals');
+    await benchHttp('GET /stats (Stats SQL aggregates SSR)', '/stats');
+    await benchHttp('GET /what-if (What-if SSR)', '/what-if');
     await benchHttp('GET /api/transactions?limit=30', '/api/transactions?limit=30');
     await benchHttp('GET /settings (Accounts & cats SSR)', '/settings');
   } finally {
