@@ -9,6 +9,7 @@
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
   import { flip } from 'svelte/animate';
   import { APP_NAME, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+  import SecuritySettingsCard from '#lib/components/features/SecuritySettingsCard.svelte';
   import { formatShortDate } from '#lib/domain/dates';
   import { parseMoneyToCents } from '#lib/domain/money';
   import {
@@ -867,6 +868,14 @@
         </div>
       </form>
     </section>
+
+    <!-- Two-factor & passkeys -->
+    <SecuritySettingsCard
+      twoFactorEnabled={data.security.enabled}
+      remainingRecoveryCodes={data.security.remainingRecoveryCodes}
+      passkeys={data.security.passkeys}
+      secretsKeyConfigured={data.autoBackup.secretsKeyConfigured}
+    />
 
     <!-- Account -->
     <section class="peel-card settings-card settings-card--wide" aria-labelledby="account-heading">

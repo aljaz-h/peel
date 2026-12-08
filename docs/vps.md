@@ -186,3 +186,20 @@ Install `rclone` on the VPS and schedule a cron job (as a user with Docker acces
 
 ### Periodic Restore Drill
 Once every few months, test restoring your latest `.peelenc` file into a disposable local test container to confirm both the file and your offline `BACKUP_PASSPHRASE` work.
+
+---
+
+## 6. Locked Out of Two-Factor (CLI Recovery)
+
+If you lose both your authenticator device and all one-time recovery codes, you can disable two-factor authentication directly on your VPS via SSH:
+
+```bash
+# Disable TOTP two-factor and clear recovery codes for your username
+docker exec peel node scripts/reset-2fa.mjs <your-username>
+
+# Also remove all registered passkeys if needed
+docker exec peel node scripts/reset-2fa.mjs <your-username> --clear-passkeys
+```
+
+After running this command, log in with your password and set up two-factor authentication again in **Settings → Two-factor & passkeys**.
+

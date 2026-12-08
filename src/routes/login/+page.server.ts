@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password';
 import { checkLoginRateLimit, recordLoginAttempt } from '#lib/server/auth/rate-limit';
@@ -8,9 +8,18 @@ import {
   setSessionCookie,
   shouldUseSecureCookie
 } from '#lib/server/auth/session';
-import { getDb } from '#lib/server/db';
-import { users } from '#lib/server/db/schema';
-import type { Actions } from './$types';
+import {
+  createPendingTwoFactorChallenge,
+  deleteAuthChallenge,
+  getPendingTwoFactorChallenge,
+  getTwoFactorStatus,
+  verifyTwoFactorLoginCode
+} from '#lib/server/auth/totp';
+import { getDb, getDbHandle } from '#lib/server/db';
+import { passkeys, users } from '#lib/server/db/schema';
+import type { Actions, PageServerLoad } from './$types';
+
+const PENDING_2FA_COOKIE = 'peel_2fa_pending';
 
 const LoginSchema = z.object({
   username: z.string().trim().min(1, 'Enter your username.'),
@@ -27,8 +36,20 @@ function getDummyHash(): Promise<string> {
   return dummyHashPromise;
 }
 
+export const load: PageServerLoad = ({ cookies }) => {
+  const handle = getDbHandle();
+  const pendingId = cookies.get(PENDING_2FA_COOKIE);
+  const pending = pendingId ? getPendingTwoFactorChallenge(handle, pendingId) : null;
+  const passkeyCount = handle.db.select({ c: count() }).from(passkeys).get()?.c ?? 0;
+
+  return {
+    requiresTwoFactor: Boolean(pending),
+    hasPasskeys: passkeyCount > 0
+  };
+};
+
 export const actions: Actions = {
-  default: async ({ request, cookies, url, getClientAddress }) => {
+  login: async ({ request, cookies, url, getClientAddress }) => {
     const formData = await request.formData();
     const raw = {
       username: String(formData.get('username') ?? ''),
@@ -50,7 +71,8 @@ export const actions: Actions = {
       });
     }
 
-    const db = getDb();
+    const handle = getDbHandle();
+    const db = handle.db;
     let clientIp = 'unknown';
     try {
       clientIp = getClientAddress();
@@ -93,10 +115,76 @@ export const actions: Actions = {
     }
 
     recordLoginAttempt(db, clientIp, parsed.data.username, true);
-    const session = createSession(db, user.id, parsed.data.remember);
     const secure = shouldUseSecureCookie(url, request.headers);
-    setSessionCookie(cookies, session.token, session.expiresAt, parsed.data.remember, secure);
 
+    // If TOTP 2FA is enabled, require second factor before creating session
+    const twoFactor = getTwoFactorStatus(handle, user.id);
+    if (twoFactor.enabled) {
+      const pending = createPendingTwoFactorChallenge(handle, user.id, parsed.data.remember);
+      cookies.set(PENDING_2FA_COOKIE, pending.id, {
+        path: '/login',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure,
+        maxAge: 300
+      });
+      return { requiresTwoFactor: true };
+    }
+
+    const session = createSession(db, user.id, parsed.data.remember);
+    setSessionCookie(cookies, session.token, session.expiresAt, parsed.data.remember, secure);
     throw redirect(303, '/');
+  },
+
+  verify2fa: async ({ request, cookies, url, getClientAddress }) => {
+    const handle = getDbHandle();
+    const pendingId = cookies.get(PENDING_2FA_COOKIE);
+    const pending = pendingId ? getPendingTwoFactorChallenge(handle, pendingId) : null;
+    if (!pending) {
+      return fail(400, {
+        formError: 'Your verification step expired. Log in with your password again.',
+        requiresTwoFactor: false
+      });
+    }
+
+    const formData = await request.formData();
+    const code = String(formData.get('code') ?? '').trim();
+    const useRecoveryCode = formData.get('useRecoveryCode') === 'true';
+
+    let clientIp = 'unknown';
+    try {
+      clientIp = getClientAddress();
+    } catch {
+      clientIp = 'unknown';
+    }
+
+    const res = verifyTwoFactorLoginCode(handle, pending.ownerId, code, clientIp, {
+      useRecoveryCode
+    });
+    if (!res.ok) {
+      return fail(res.status, {
+        formError: res.error,
+        requiresTwoFactor: true,
+        useRecoveryCode
+      });
+    }
+
+    deleteAuthChallenge(handle, pending.id);
+    const secure = shouldUseSecureCookie(url, request.headers);
+    cookies.delete(PENDING_2FA_COOKIE, { path: '/login', httpOnly: true, sameSite: 'lax', secure });
+
+    const session = createSession(getDb(), pending.ownerId, pending.persistent);
+    setSessionCookie(cookies, session.token, session.expiresAt, pending.persistent, secure);
+    throw redirect(303, '/');
+  },
+
+  cancel2fa: async ({ cookies, url, request }) => {
+    const pendingId = cookies.get(PENDING_2FA_COOKIE);
+    if (pendingId) {
+      deleteAuthChallenge(getDbHandle(), pendingId);
+    }
+    const secure = shouldUseSecureCookie(url, request.headers);
+    cookies.delete(PENDING_2FA_COOKIE, { path: '/login', httpOnly: true, sameSite: 'lax', secure });
+    return { requiresTwoFactor: false };
   }
 };

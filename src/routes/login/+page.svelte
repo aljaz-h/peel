@@ -1,35 +1,95 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { startAuthentication } from '@simplewebauthn/browser';
   import { onMount } from 'svelte';
   import { APP_NAME } from '#lib/config';
   import { BrandLogo, Button, Field, Switch } from '#lib/components/ui';
   import { clearFinancialPageCaches, countOfflineTransactions } from '#lib/offline/queue';
-  import type { ActionData } from './$types';
+  import type { ActionData, PageData } from './$types';
 
   interface Props {
+    data: PageData;
     form: ActionData;
   }
 
-  let { form }: Props = $props();
+  let { data, form }: Props = $props();
 
   let username = $state('');
   let password = $state('');
   let remember = $state(false);
+  let otpCode = $state('');
+  let useRecoveryCode = $state(false);
   let submitting = $state(false);
+  let passkeyBusy = $state(false);
+  let passkeyError = $state<string | null>(null);
   let pendingOfflineCount = $state(0);
+
+  const showTwoFactor = $derived(
+    typeof form?.requiresTwoFactor === 'boolean'
+      ? form.requiresTwoFactor
+      : data.requiresTwoFactor
+  );
 
   $effect(() => {
     if (form?.username) username = form.username;
     if (typeof form?.remember === 'boolean') remember = form.remember;
+    if (form && 'useRecoveryCode' in form && typeof form.useRecoveryCode === 'boolean') {
+      useRecoveryCode = form.useRecoveryCode;
+    }
   });
 
   onMount(() => {
-    // Defensively purge any cached financial HTML pages on the login screen (never touches IndexedDB)
     void clearFinancialPageCaches();
     void countOfflineTransactions().then((n) => {
       pendingOfflineCount = n;
     });
   });
+
+  async function loginWithPasskey() {
+    if (passkeyBusy) return;
+    passkeyError = null;
+    passkeyBusy = true;
+    try {
+      const optRes = await fetch('/api/auth/passkey/login-options', { method: 'POST' });
+      const optData = (await optRes.json().catch(() => null)) as {
+        ok?: boolean;
+        challengeId?: string;
+        options?: Parameters<typeof startAuthentication>[0]['optionsJSON'];
+        error?: string;
+      } | null;
+      if (!optRes.ok || !optData?.ok || !optData.challengeId || !optData.options) {
+        passkeyError = optData?.error ?? 'Could not start passkey sign-in.';
+        return;
+      }
+
+      const authResponse = await startAuthentication({ optionsJSON: optData.options });
+      const verRes = await fetch('/api/auth/passkey/login-verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: optData.challengeId,
+          remember,
+          response: authResponse
+        })
+      });
+      const verData = (await verRes.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!verRes.ok || !verData?.ok) {
+        passkeyError = verData?.error ?? 'Passkey sign-in failed.';
+        return;
+      }
+      window.location.replace('/');
+    } catch (err) {
+      passkeyError =
+        err instanceof Error && err.name === 'NotAllowedError'
+          ? 'Passkey prompt was cancelled.'
+          : 'Passkey sign-in failed (passkeys require HTTPS and a stable ORIGIN).';
+    } finally {
+      passkeyBusy = false;
+    }
+  }
 </script>
 
 <svelte:head>
@@ -55,70 +115,142 @@
         <BrandLogo height={28} />
       </div>
 
-      <h1>Hey, welcome back</h1>
-
-      {#if pendingOfflineCount > 0}
-        <p class="banner-info" role="status">
-          {`${pendingOfflineCount} unsynced offline ${pendingOfflineCount === 1 ? 'entry is' : 'entries are'} saved on this device and will sync as soon as you log in.`}
+      {#if showTwoFactor}
+        <h1>Two-factor check</h1>
+        <p class="muted">
+          {useRecoveryCode
+            ? 'Enter one of your saved one-time recovery codes.'
+            : 'Enter the 6-digit code from your authenticator app.'}
         </p>
-      {/if}
 
-      {#if form?.formError}
-        <p class="banner-error" role="alert">{form.formError}</p>
-      {/if}
+        {#if form?.formError}
+          <p class="banner-error" role="alert">{form.formError}</p>
+        {/if}
 
-      <form
-        method="POST"
-        class="auth-form"
-        use:enhance={() => {
-          submitting = true;
-          return async ({ update }) => {
-            submitting = false;
-            await update();
-          };
-        }}
-      >
-        <Field
-          id="login-username"
-          name="username"
-          label="Username"
-          bind:value={username}
-          placeholder="your username"
-          required
-          autocomplete="username"
-          autocorrect="off"
-          autocapitalize="none"
-          spellcheck={false}
-          enterkeyhint="next"
-          error={form?.errors?.username ?? null}
-        />
-
-        <Field
-          id="login-password"
-          name="password"
-          type="password"
-          label="Password"
-          bind:value={password}
-          placeholder="your password"
-          required
-          autocomplete="current-password"
-          enterkeyhint="done"
-          error={form?.errors?.password ?? null}
-        />
-
-        <div class="remember-row">
-          <Switch
-            id="login-remember"
-            name="remember"
-            label="Keep me logged in"
-            bind:checked={remember}
+        <form
+          method="POST"
+          action="?/verify2fa"
+          class="auth-form"
+          use:enhance={() => {
+            submitting = true;
+            return async ({ update }) => {
+              submitting = false;
+              await update();
+            };
+          }}
+        >
+          <input type="hidden" name="useRecoveryCode" value={useRecoveryCode ? 'true' : 'false'} />
+          <Field
+            id="login-otp"
+            name="code"
+            label={useRecoveryCode ? 'Recovery code' : '6-digit code'}
+            bind:value={otpCode}
+            placeholder={useRecoveryCode ? 'XXXX-XXXX' : '000000'}
+            inputmode={useRecoveryCode ? 'text' : 'numeric'}
+            autocomplete="one-time-code"
+            required
           />
-        </div>
 
-        <Button type="submit" variant="primary" fullWidth disabled={submitting}>
-          {submitting ? 'Logging in…' : 'Log in'}
-        </Button>
-      </form>
+          <div class="twofa-actions">
+            <Button type="submit" variant="primary" fullWidth disabled={submitting}>
+              {submitting ? 'Verifying…' : 'Verify'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="text"
+              onclick={() => {
+                useRecoveryCode = !useRecoveryCode;
+                otpCode = '';
+              }}
+            >
+              {useRecoveryCode ? 'Use authenticator code' : 'Use recovery code'}
+            </Button>
+          </div>
+        </form>
+
+        <form method="POST" action="?/cancel2fa" use:enhance>
+          <Button type="submit" variant="secondary" size="sm">Back to password</Button>
+        </form>
+      {:else}
+        <h1>Hey, welcome back</h1>
+
+        {#if pendingOfflineCount > 0}
+          <p class="banner-info" role="status">
+            {`${pendingOfflineCount} unsynced offline ${pendingOfflineCount === 1 ? 'entry is' : 'entries are'} saved on this device and will sync as soon as you log in.`}
+          </p>
+        {/if}
+
+        {#if form?.formError || passkeyError}
+          <p class="banner-error" role="alert">{form?.formError ?? passkeyError}</p>
+        {/if}
+
+        <form
+          method="POST"
+          action="?/login"
+          class="auth-form"
+          use:enhance={() => {
+            submitting = true;
+            return async ({ update }) => {
+              submitting = false;
+              await update();
+            };
+          }}
+        >
+          <Field
+            id="login-username"
+            name="username"
+            label="Username"
+            bind:value={username}
+            placeholder="your username"
+            required
+            autocomplete="username"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck={false}
+            enterkeyhint="next"
+            error={form?.errors?.username ?? null}
+          />
+
+          <Field
+            id="login-password"
+            name="password"
+            type="password"
+            label="Password"
+            bind:value={password}
+            placeholder="your password"
+            required
+            autocomplete="current-password"
+            enterkeyhint="done"
+            error={form?.errors?.password ?? null}
+          />
+
+          <div class="remember-row">
+            <Switch
+              id="login-remember"
+              name="remember"
+              label="Keep me logged in"
+              bind:checked={remember}
+            />
+          </div>
+
+          <Button type="submit" variant="primary" fullWidth disabled={submitting}>
+            {submitting ? 'Logging in…' : 'Log in'}
+          </Button>
+
+          {#if data.hasPasskeys}
+            <Button
+              type="button"
+              variant="secondary"
+              fullWidth
+              disabled={passkeyBusy}
+              onclick={() => void loginWithPasskey()}
+            >
+              {passkeyBusy ? 'Waiting for passkey…' : 'Sign in with a passkey'}
+            </Button>
+          {/if}
+        </form>
+      {/if}
     </div>
   </main>
 </div>
@@ -173,14 +305,26 @@
     display: none;
   }
 
+  .muted {
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+
   .auth-form {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 20px;
+  }
+
+  .twofa-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-start;
   }
 
   .remember-row {
-    margin-top: 8px;
+    margin-top: 4px;
   }
 
   .banner-info {

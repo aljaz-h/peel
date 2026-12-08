@@ -28,6 +28,7 @@ RUN groupadd --system --gid 1001 peel \
 
 COPY --from=builder --chown=peel:peel /app/build ./build
 COPY --from=builder --chown=peel:peel /app/drizzle ./drizzle
+COPY --from=builder --chown=peel:peel /app/scripts/reset-2fa.mjs ./scripts/reset-2fa.mjs
 COPY --from=builder --chown=peel:peel /app/node_modules ./node_modules
 COPY --from=builder --chown=peel:peel /app/package.json ./package.json
 

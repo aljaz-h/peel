@@ -13,6 +13,8 @@ import {
   setSessionCookie,
   shouldUseSecureCookie
 } from '#lib/server/auth/session';
+import { getTwoFactorStatus } from '#lib/server/auth/totp';
+import { listUserPasskeys } from '#lib/server/auth/webauthn';
 import { deleteAllOwnerData } from '#lib/server/backup';
 import { listEncryptedBackupsOnDisk } from '#lib/server/backup/encrypted';
 import { encryptSecret } from '#lib/server/crypto';
@@ -120,6 +122,10 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     trashCount: listTrash(handle, ownerId, 200).length,
     payday,
     comfortCents: settingsRow?.comfortCents ?? 5000,
+    security: {
+      ...getTwoFactorStatus(handle, ownerId),
+      passkeys: listUserPasskeys(handle, ownerId)
+    },
     notifications: {
       remindBeforeDays: settingsRow?.remindBeforeDays ?? 2,
       notifyBillReminders: settingsRow?.notifyBillReminders ?? true,

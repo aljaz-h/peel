@@ -393,6 +393,64 @@ export const dismissedSubscriptionSuggestions = sqliteTable(
   ]
 );
 
+export const userTwoFactor = sqliteTable('user_two_factor', {
+  ownerId: text('owner_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  totpSecretEnc: text('totp_secret_enc').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  lastUsedStep: integer('last_used_step'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull()
+});
+
+export const recoveryCodes = sqliteTable(
+  'recovery_codes',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: integer('used_at'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [index('idx_recovery_codes_owner').on(table.ownerId, table.usedAt)]
+);
+
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(), // base64url credential ID
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    publicKey: text('public_key').notNull(), // base64url COSE public key
+    counter: integer('counter').notNull().default(0),
+    transports: text('transports'),
+    backedUp: integer('backed_up', { mode: 'boolean' }).notNull().default(false),
+    deviceType: text('device_type').notNull().default('singleDevice'),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at')
+  },
+  (table) => [index('idx_passkeys_owner').on(table.ownerId)]
+);
+
+export const authChallenges = sqliteTable(
+  'auth_challenges',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['2fa_login', 'webauthn_reg', 'webauthn_auth'] }).notNull(),
+    challenge: text('challenge').notNull(),
+    persistent: integer('persistent', { mode: 'boolean' }).notNull().default(false),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [index('idx_auth_challenges_expires').on(table.expiresAt)]
+);
+
 export const notificationLog = sqliteTable(
   'notification_log',
   {
