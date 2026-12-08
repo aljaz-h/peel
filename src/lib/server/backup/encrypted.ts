@@ -6,7 +6,7 @@ import { todayInTimezone } from '#lib/domain/dates';
 import type { DatabaseHandle } from '../db';
 import { userSettings } from '../db/schema';
 import { getEnv } from '../env';
-import { exportOwnerBackup } from './index';
+import { buildBackupArchive } from './zip';
 
 const MAGIC = Buffer.from('PEELENC1', 'ascii'); // 8 bytes
 const SALT_LEN = 16;
@@ -18,12 +18,10 @@ function deriveKey(passphrase: string, salt: Buffer): Buffer {
 }
 
 /**
- * Encrypts a UTF-8 backup JSON string using scrypt + AES-256-GCM.
+ * Encrypts raw backup bytes (UTF-8 JSON or `.zip` archive) using scrypt + AES-256-GCM.
  * Binary format: [8B magic "PEELENC1"][16B salt][12B iv][16B authTag][ciphertext]
- *
- * IMPORTANT: Losing the backup passphrase permanently prevents decrypting these files.
  */
-export function encryptBackupBytes(plaintextJson: string, passphrase: string): Buffer {
+export function encryptBackupRawBytes(plaintext: Buffer, passphrase: string): Buffer {
   if (!passphrase || passphrase.length < 8) {
     throw new Error('Backup passphrase must be at least 8 characters.');
   }
@@ -32,12 +30,12 @@ export function encryptBackupBytes(plaintextJson: string, passphrase: string): B
   const key = deriveKey(passphrase, salt);
   const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN });
   cipher.setAAD(MAGIC);
-  const encrypted = Buffer.concat([cipher.update(plaintextJson, 'utf8'), cipher.final()]);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([MAGIC, salt, iv, tag, encrypted]);
 }
 
-export function decryptBackupBytes(data: Buffer, passphrase: string): string {
+export function decryptBackupRawBytes(data: Buffer, passphrase: string): Buffer {
   const headerLen = MAGIC.length + SALT_LEN + IV_LEN + TAG_LEN;
   if (data.length < headerLen || !data.subarray(0, MAGIC.length).equals(MAGIC)) {
     throw new Error('Not a valid Peel encrypted backup file.');
@@ -55,8 +53,15 @@ export function decryptBackupBytes(data: Buffer, passphrase: string): string {
   const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN });
   decipher.setAAD(MAGIC);
   decipher.setAuthTag(tag);
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return decrypted.toString('utf8');
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+export function encryptBackupBytes(plaintextJson: string, passphrase: string): Buffer {
+  return encryptBackupRawBytes(Buffer.from(plaintextJson, 'utf8'), passphrase);
+}
+
+export function decryptBackupBytes(data: Buffer, passphrase: string): string {
+  return decryptBackupRawBytes(data, passphrase).toString('utf8');
 }
 
 export function getBackupDirectory(): string {
@@ -86,8 +91,8 @@ export function runEncryptedBackupToDisk(
   const today = todayInTimezone(settings?.timezone ?? 'UTC');
   const retention = Math.max(1, Math.min(365, settings?.retention ?? 14));
 
-  const payload = exportOwnerBackup(handle, ownerId);
-  const encrypted = encryptBackupBytes(JSON.stringify(payload), passphrase);
+  const archive = buildBackupArchive(handle, ownerId);
+  const encrypted = encryptBackupRawBytes(archive.bytes, passphrase);
 
   const backupDir = getBackupDirectory();
   fs.mkdirSync(backupDir, { recursive: true });

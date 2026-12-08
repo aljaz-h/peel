@@ -3,8 +3,15 @@ import { and, eq } from 'drizzle-orm';
 import { isValidIsoDate } from '#lib/domain/dates';
 import { assertIntegerCents } from '#lib/domain/money';
 import type { HistorySuggestion } from '#lib/domain/quick-entry';
+import { validateSplitParts, type SplitPartInput } from '#lib/domain/splits';
 import type { DatabaseHandle } from '../db';
-import { accounts, categories, transactions } from '../db/schema';
+import {
+  accounts,
+  categories,
+  transactionReceipts,
+  transactions,
+  transactionSplits
+} from '../db/schema';
 import { getSpendableBalanceCents } from './accounts';
 
 export type TransactionType = 'expense' | 'income' | 'transfer' | 'adjustment';
@@ -24,6 +31,24 @@ export interface TransactionFilter {
   limit?: number;
 }
 
+export interface TransactionSplitView {
+  id: string;
+  categoryId: string | null;
+  categoryName: string;
+  amountCents: number;
+  note: string | null;
+}
+
+export interface TransactionReceiptView {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  createdAt: number;
+}
+
 export interface TransactionRow {
   id: string;
   type: TransactionType;
@@ -38,6 +63,8 @@ export interface TransactionRow {
   accountName: string;
   notes: string | null;
   createdAt: number;
+  splits?: TransactionSplitView[];
+  receipts?: TransactionReceiptView[];
 }
 
 export interface TransactionsPage {
@@ -139,6 +166,69 @@ export function listTransactionsPage(
   const items = hasMore ? rows.slice(0, limit) : rows;
   const last = items[items.length - 1];
   const nextCursor = hasMore && last ? { date: last.date, id: last.id } : null;
+
+  if (items.length > 0) {
+    const ids = items.map((i) => i.id);
+    const placeholders = ids.map(() => '?').join(',');
+
+    const splitRows = handle.sqlite
+      .prepare(
+        `SELECT s.id, s.transaction_id AS txId, s.category_id AS categoryId,
+                COALESCE(c.name, 'Other') AS categoryName, s.amount_cents AS amountCents, s.note
+         FROM transaction_splits s
+         LEFT JOIN categories c ON c.id = s.category_id
+         WHERE s.owner_id = ? AND s.transaction_id IN (${placeholders})
+         ORDER BY s.sort_order ASC, s.created_at ASC`
+      )
+      .all(ownerId, ...ids) as Array<TransactionSplitView & { txId: string }>;
+
+    const receiptRows = handle.sqlite
+      .prepare(
+        `SELECT id, transaction_id AS txId, file_name AS fileName, mime_type AS mimeType,
+                size_bytes AS sizeBytes, width, height, created_at AS createdAt
+         FROM transaction_receipts
+         WHERE owner_id = ? AND transaction_id IN (${placeholders})
+         ORDER BY created_at ASC`
+      )
+      .all(ownerId, ...ids) as Array<TransactionReceiptView & { txId: string }>;
+
+    if (splitRows.length > 0 || receiptRows.length > 0) {
+      const splitsByTx = new Map<string, TransactionSplitView[]>();
+      for (const s of splitRows) {
+        const arr = splitsByTx.get(s.txId) ?? [];
+        arr.push({
+          id: s.id,
+          categoryId: s.categoryId,
+          categoryName: s.categoryName,
+          amountCents: s.amountCents,
+          note: s.note
+        });
+        splitsByTx.set(s.txId, arr);
+      }
+
+      const receiptsByTx = new Map<string, TransactionReceiptView[]>();
+      for (const r of receiptRows) {
+        const arr = receiptsByTx.get(r.txId) ?? [];
+        arr.push({
+          id: r.id,
+          fileName: r.fileName,
+          mimeType: r.mimeType,
+          sizeBytes: r.sizeBytes,
+          width: r.width,
+          height: r.height,
+          createdAt: r.createdAt
+        });
+        receiptsByTx.set(r.txId, arr);
+      }
+
+      for (const item of items) {
+        const sp = splitsByTx.get(item.id);
+        if (sp && sp.length > 0) item.splits = sp;
+        const rc = receiptsByTx.get(item.id);
+        if (rc && rc.length > 0) item.receipts = rc;
+      }
+    }
+  }
 
   return { items, nextCursor, hasMore };
 }
@@ -344,6 +434,7 @@ export interface CreateTransactionInput {
   clientId?: string | null;
   recurringRuleId?: string | null;
   recurringDueDate?: string | null;
+  splits?: SplitPartInput[] | null;
 }
 
 export function createTransaction(
@@ -473,35 +564,76 @@ export function createTransaction(
     validCategoryId = cat.id;
   }
 
+  const hasSplits = input.type === 'expense' && Array.isArray(input.splits) && input.splits.length > 0;
+  if (hasSplits) {
+    const check = validateSplitParts(Math.abs(resolvedSignedCents), input.splits!);
+    if (!check.ok) {
+      throw new RangeError(check.error ?? 'Invalid split parts');
+    }
+    for (const part of input.splits!) {
+      if (part.categoryId) {
+        const cat = handle.db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, part.categoryId), eq(categories.ownerId, ownerId)))
+          .get();
+        if (!cat) {
+          throw new Error('CATEGORY_NOT_FOUND');
+        }
+      }
+    }
+  }
+
   const now = Date.now();
   const id = randomUUID();
   const signedAmountCents = resolvedSignedCents;
   const description =
     input.description.trim() || (input.type === 'adjustment' ? 'Balance adjustment' : '');
 
-  handle.db
-    .insert(transactions)
-    .values({
-      id,
-      ownerId,
-      clientId: input.clientId ?? null,
-      type: input.type,
-      signedAmountCents,
-      transferGroupId: null,
-      date: input.date,
-      description,
-      categoryId: validCategoryId,
-      accountId: input.accountId,
-      recurringRuleId: input.recurringRuleId ?? null,
-      recurringDueDate:
-        input.recurringDueDate && isValidIsoDate(input.recurringDueDate)
-          ? input.recurringDueDate
-          : null,
-      notes: input.notes?.trim() || null,
-      createdAt: now,
-      updatedAt: now
-    })
-    .run();
+  handle.sqlite.transaction(() => {
+    handle.db
+      .insert(transactions)
+      .values({
+        id,
+        ownerId,
+        clientId: input.clientId ?? null,
+        type: input.type,
+        signedAmountCents,
+        transferGroupId: null,
+        date: input.date,
+        description,
+        categoryId: hasSplits ? null : validCategoryId,
+        accountId: input.accountId,
+        recurringRuleId: input.recurringRuleId ?? null,
+        recurringDueDate:
+          input.recurringDueDate && isValidIsoDate(input.recurringDueDate)
+            ? input.recurringDueDate
+            : null,
+        notes: input.notes?.trim() || null,
+        createdAt: now,
+        updatedAt: now
+      })
+      .run();
+
+    if (hasSplits && input.splits) {
+      for (let i = 0; i < input.splits.length; i++) {
+        const part = input.splits[i]!;
+        handle.db
+          .insert(transactionSplits)
+          .values({
+            id: randomUUID(),
+            ownerId,
+            transactionId: id,
+            categoryId: part.categoryId ?? null,
+            amountCents: part.amountCents,
+            note: part.note?.trim() || null,
+            sortOrder: i,
+            createdAt: now
+          })
+          .run();
+      }
+    }
+  })();
 
   return { id, deduplicated: false };
 }
@@ -698,4 +830,87 @@ export function emptyTrash(handle: DatabaseHandle, ownerId: string): number {
     .prepare(`DELETE FROM transactions WHERE owner_id = ? AND deleted_at IS NOT NULL`)
     .run(ownerId);
   return res.changes;
+}
+
+export function attachTransactionReceipt(
+  handle: DatabaseHandle,
+  ownerId: string,
+  txId: string,
+  meta: {
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    width: number;
+    height: number;
+  }
+): TransactionReceiptView {
+  const tx = handle.db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+    .get();
+  if (!tx) throw new Error('TRANSACTION_NOT_FOUND');
+
+  const id = randomUUID();
+  const createdAt = Date.now();
+  handle.db
+    .insert(transactionReceipts)
+    .values({
+      id,
+      ownerId,
+      transactionId: txId,
+      fileName: meta.fileName,
+      mimeType: meta.mimeType,
+      sizeBytes: meta.sizeBytes,
+      width: meta.width,
+      height: meta.height,
+      createdAt
+    })
+    .run();
+
+  return {
+    id,
+    fileName: meta.fileName,
+    mimeType: meta.mimeType,
+    sizeBytes: meta.sizeBytes,
+    width: meta.width,
+    height: meta.height,
+    createdAt
+  };
+}
+
+export function getTransactionReceiptById(
+  handle: DatabaseHandle,
+  ownerId: string,
+  receiptId: string
+): (TransactionReceiptView & { transactionId: string }) | null {
+  const row = handle.db
+    .select({
+      id: transactionReceipts.id,
+      transactionId: transactionReceipts.transactionId,
+      fileName: transactionReceipts.fileName,
+      mimeType: transactionReceipts.mimeType,
+      sizeBytes: transactionReceipts.sizeBytes,
+      width: transactionReceipts.width,
+      height: transactionReceipts.height,
+      createdAt: transactionReceipts.createdAt
+    })
+    .from(transactionReceipts)
+    .where(and(eq(transactionReceipts.id, receiptId), eq(transactionReceipts.ownerId, ownerId)))
+    .get();
+  return row ?? null;
+}
+
+export function deleteTransactionReceipt(
+  handle: DatabaseHandle,
+  ownerId: string,
+  receiptId: string
+): { fileName: string } | null {
+  const existing = getTransactionReceiptById(handle, ownerId, receiptId);
+  if (!existing) return null;
+  handle.db
+    .delete(transactionReceipts)
+    .where(and(eq(transactionReceipts.id, receiptId), eq(transactionReceipts.ownerId, ownerId)))
+    .run();
+  return { fileName: existing.fileName };
 }

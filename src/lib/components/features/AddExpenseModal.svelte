@@ -21,6 +21,7 @@
     type HistorySuggestion
   } from '#lib/domain/quick-entry';
   import type { UnpaidBillMatch } from '#lib/domain/recurrence';
+  import { validateSplitParts } from '#lib/domain/splits';
   import { enqueueOfflineTransaction } from '#lib/offline/queue';
   import type { FavoriteRecord } from '#lib/server/queries/favorites';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -64,6 +65,11 @@
   let autoPickedCategory = $state(false);
   let autoCatTimer: ReturnType<typeof setTimeout> | null = null;
   let autoCatRequestSeq = 0;
+  let splitEnabled = $state(false);
+  let splitParts = $state<Array<{ id: number; categoryId: string; amountStr: string }>>([]);
+  let nextSplitSeq = 1;
+  let receiptFile = $state<File | null>(null);
+  let receiptInputEl = $state<HTMLInputElement | null>(null);
 
   const currency = $derived(getCurrencyOption(preferences.currencyCode));
   const isEditing = $derived(quickAddModal.editing !== null);
@@ -71,6 +77,63 @@
   const visibleCategories = $derived(
     categories.filter((c) => c.kind === (txType === 'income' ? 'income' : 'expense'))
   );
+
+  const categoryOptions = $derived(
+    visibleCategories.map((c) => ({ value: c.id, label: c.name }))
+  );
+
+  const splitTotalCents = $derived.by(() => {
+    let sum = 0;
+    for (const p of splitParts) {
+      const c = parseMoneyToCents(p.amountStr);
+      if (c && c > 0) sum += c;
+    }
+    return sum;
+  });
+
+  const parsedTotalCents = $derived(parseMoneyToCents(amountStr) ?? 0);
+  const splitRemainingCents = $derived(parsedTotalCents - splitTotalCents);
+
+  function toggleSplitMode(enabled: boolean) {
+    splitEnabled = enabled;
+    if (enabled && splitParts.length < 2) {
+      const expenseCats = categories.filter((c) => c.kind === 'expense');
+      const firstCat = categoryId ?? expenseCats[0]?.id ?? '';
+      const secondCat = expenseCats.find((c) => c.id !== firstCat)?.id ?? firstCat;
+      const half = parsedTotalCents > 0 ? Math.floor(parsedTotalCents / 2) : 0;
+      const other = parsedTotalCents > 0 ? parsedTotalCents - half : 0;
+      splitParts = [
+        {
+          id: nextSplitSeq++,
+          categoryId: firstCat,
+          amountStr: half > 0 ? (half / 100).toFixed(2) : ''
+        },
+        {
+          id: nextSplitSeq++,
+          categoryId: secondCat,
+          amountStr: other > 0 ? (other / 100).toFixed(2) : ''
+        }
+      ];
+    }
+  }
+
+  function addSplitPart() {
+    const expenseCats = categories.filter((c) => c.kind === 'expense');
+    const defaultCat = expenseCats[splitParts.length % Math.max(1, expenseCats.length)]?.id ?? '';
+    splitParts = [
+      ...splitParts,
+      {
+        id: nextSplitSeq++,
+        categoryId: defaultCat,
+        amountStr: splitRemainingCents > 0 ? (splitRemainingCents / 100).toFixed(2) : ''
+      }
+    ];
+  }
+
+  function removeSplitPart(id: number) {
+    if (splitParts.length <= 2) return;
+    splitParts = splitParts.filter((p) => p.id !== id);
+  }
 
   const accountOptions = $derived(accounts.map((a) => ({ value: a.id, label: a.name })));
 
@@ -142,6 +205,10 @@
     notes = '';
     repeatMonthly = false;
     billMatchPrompt = null;
+    splitEnabled = false;
+    splitParts = [];
+    receiptFile = null;
+    if (receiptInputEl) receiptInputEl.value = '';
   }
 
   function applyAutoCategoryFromName(rawName: string, currentType: 'expense' | 'income' | 'transfer') {
@@ -277,6 +344,20 @@
       return;
     }
 
+    let validatedSplits: Array<{ categoryId: string | null; amountCents: number }> | null = null;
+    if (!isEditing && txType === 'expense' && splitEnabled) {
+      const parts = splitParts.map((p) => ({
+        categoryId: p.categoryId || null,
+        amountCents: parseMoneyToCents(p.amountStr) ?? 0
+      }));
+      const check = validateSplitParts(cents, parts);
+      if (!check.ok) {
+        errorMsg = check.error ?? 'Split parts must add up to the exact total.';
+        return;
+      }
+      validatedSplits = parts;
+    }
+
     // If manually adding an expense, ask whether to link if it looks like an unpaid bill
     if (!isEditing && txType === 'expense' && !repeatMonthly && !linkChoice?.skipMatchCheck) {
       try {
@@ -342,7 +423,8 @@
         clientId,
         recurringRuleId: linkChoice?.recurringRuleId ?? null,
         recurringDueDate: linkChoice?.recurringDueDate ?? null,
-        repeatMonthly: txType !== 'transfer' ? repeatMonthly : false
+        repeatMonthly: txType !== 'transfer' ? repeatMonthly : false,
+        splits: validatedSplits
       };
 
       let res: Response | null = null;
@@ -408,6 +490,19 @@
       }
 
       const savedId = data.id;
+
+      // Upload optional receipt photo if attached
+      if (receiptFile) {
+        const fd = new FormData();
+        fd.append('transactionId', savedId);
+        fd.append('file', receiptFile);
+        const rcRes = await fetch('/api/receipts', { method: 'POST', body: fd });
+        if (!rcRes.ok) {
+          const rcErr = (await rcRes.json().catch(() => null)) as { error?: string } | null;
+          showToast(rcErr?.error ?? 'Entry saved, but receipt upload failed.');
+        }
+      }
+
       const savedLabel =
         txType === 'income'
           ? 'Income saved'
@@ -424,6 +519,10 @@
         notes = '';
         manualCategoryPicked = false;
         autoPickedCategory = false;
+        splitEnabled = false;
+        splitParts = [];
+        receiptFile = null;
+        if (receiptInputEl) receiptInputEl.value = '';
       } else {
         quickAddModal.close();
       }
@@ -533,24 +632,91 @@
 
     {#if txType !== 'transfer' && visibleCategories.length > 0}
       <div class="cat-block">
-        <span class="block-label">Category</span>
-        <div class="cat-chips" role="group" aria-label="Category">
-          {#each visibleCategories as cat (cat.id)}
-            <Chip
-              interactive
-              selected={categoryId === cat.id}
-              onclick={() => {
-                categoryId = cat.id;
-                manualCategoryPicked = true;
-                autoPickedCategory = false;
-              }}
+        <div class="cat-block__head">
+          <span class="block-label">{splitEnabled && txType === 'expense' && !isEditing ? 'Split across categories' : 'Category'}</span>
+          {#if !isEditing && txType === 'expense' && visibleCategories.length >= 2}
+            <button
+              type="button"
+              class="split-toggle"
+              aria-pressed={splitEnabled}
+              onclick={() => toggleSplitMode(!splitEnabled)}
             >
-              {cat.name}
-            </Chip>
-          {/each}
+              {splitEnabled ? 'Use single category' : 'Split purchase'}
+            </button>
+          {/if}
         </div>
-        {#if autoPickedCategory}
-          <p class="autocat-hint">Picked from last time. Tap to change.</p>
+
+        {#if !isEditing && txType === 'expense' && splitEnabled}
+          <div class="split-list">
+            {#each splitParts as part, idx (part.id)}
+              <div class="split-row">
+                <Select
+                  id={`split-cat-${part.id}`}
+                  name={`splitCat-${idx}`}
+                  label={`Part ${idx + 1} category`}
+                  options={categoryOptions}
+                  bind:value={part.categoryId}
+                />
+                <Field
+                  id={`split-amt-${part.id}`}
+                  name={`splitAmt-${idx}`}
+                  label="Amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  bind:value={part.amountStr}
+                />
+                {#if splitParts.length > 2}
+                  <button
+                    type="button"
+                    class="split-remove"
+                    aria-label="Remove split part"
+                    onclick={() => removeSplitPart(part.id)}
+                  >
+                    ×
+                  </button>
+                {/if}
+              </div>
+            {/each}
+            <div class="split-footer">
+              <Button type="button" variant="outline" size="sm" onclick={addSplitPart}>
+                + Add part
+              </Button>
+              <span
+                class="split-status"
+                class:split-status--ok={parsedTotalCents > 0 && splitRemainingCents === 0}
+                class:split-status--warn={parsedTotalCents > 0 && splitRemainingCents !== 0}
+              >
+                {#if parsedTotalCents <= 0}
+                  Enter total amount above
+                {:else if splitRemainingCents === 0}
+                  Balanced
+                {:else if splitRemainingCents > 0}
+                  Left: {formatCents(splitRemainingCents, { currencyCode: preferences.currencyCode, locale: preferences.locale })}
+                {:else}
+                  Over by {formatCents(Math.abs(splitRemainingCents), { currencyCode: preferences.currencyCode, locale: preferences.locale })}
+                {/if}
+              </span>
+            </div>
+          </div>
+        {:else}
+          <div class="cat-chips" role="group" aria-label="Category">
+            {#each visibleCategories as cat (cat.id)}
+              <Chip
+                interactive
+                selected={categoryId === cat.id}
+                onclick={() => {
+                  categoryId = cat.id;
+                  manualCategoryPicked = true;
+                  autoPickedCategory = false;
+                }}
+              >
+                {cat.name}
+              </Chip>
+            {/each}
+          </div>
+          {#if autoPickedCategory}
+            <p class="autocat-hint">Picked from last time. Tap to change.</p>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -584,6 +750,37 @@
         label="Repeats every month"
         bind:checked={repeatMonthly}
       />
+
+      <div class="receipt-upload">
+        <label class="receipt-upload__label" for="tx-receipt-file">
+          Receipt photo <span class="muted">(optional, location stripped)</span>
+        </label>
+        <div class="receipt-upload__row">
+          <input
+            bind:this={receiptInputEl}
+            id="tx-receipt-file"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            class="receipt-upload__input"
+            onchange={(e) => {
+              const input = e.currentTarget;
+              receiptFile = input.files?.[0] ?? null;
+            }}
+          />
+          {#if receiptFile}
+            <button
+              type="button"
+              class="split-toggle"
+              onclick={() => {
+                receiptFile = null;
+                if (receiptInputEl) receiptInputEl.value = '';
+              }}
+            >
+              Remove
+            </button>
+          {/if}
+        </div>
+      </div>
     {/if}
 
     {#if billMatchPrompt}
@@ -764,8 +961,106 @@
     margin-top: 4px;
   }
 
+  .cat-block__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .split-toggle {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--sky-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .split-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .split-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: end;
+  }
+
+  .split-remove {
+    height: 44px;
+    width: 34px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 1.125rem;
+    cursor: pointer;
+  }
+
+  .split-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .split-status {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .split-status--ok {
+    color: var(--lime-text);
+  }
+
+  .split-status--warn {
+    color: var(--coral-text);
+  }
+
+  .receipt-upload {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .receipt-upload__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .receipt-upload__label .muted {
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .receipt-upload__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .receipt-upload__input {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    max-width: 100%;
+  }
+
   @media (max-width: 520px) {
-    .two-col {
+    .two-col,
+    .split-row {
       grid-template-columns: 1fr;
     }
   }

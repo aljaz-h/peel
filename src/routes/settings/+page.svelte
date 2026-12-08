@@ -325,11 +325,13 @@
     restoreError = null;
     const file = backupFileInput?.files?.[0];
     if (!file) {
-      restoreError = 'Choose a Peel backup file (.json or .peelenc).';
+      restoreError = 'Choose a Peel backup file (.json, .zip, or .peelenc).';
       return;
     }
 
-    const isEncrypted = file.name.toLowerCase().endsWith('.peelenc') || restoreIsEncrypted;
+    const lowerName = file.name.toLowerCase();
+    const isEncrypted = lowerName.endsWith('.peelenc') || restoreIsEncrypted;
+    const isZip = lowerName.endsWith('.zip');
     restoring = true;
     try {
       let res: Response;
@@ -342,6 +344,10 @@
         fd.append('file', file);
         fd.append('passphrase', restorePassphrase.trim());
         res = await fetch('/api/backup/encrypted', { method: 'POST', body: fd });
+      } else if (isZip) {
+        const fd = new FormData();
+        fd.append('file', file);
+        res = await fetch('/api/backup/restore', { method: 'POST', body: fd });
       } else {
         const text = await file.text();
         let parsed: unknown;
@@ -1118,7 +1124,7 @@
         id="backup-file"
         bind:this={backupFileInput}
         type="file"
-        accept="application/json,.json,.peelenc"
+        accept="application/json,application/zip,.json,.zip,.peelenc"
         class="file-input"
         onchange={handleBackupFileChange}
         required

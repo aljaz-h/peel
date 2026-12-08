@@ -9,6 +9,7 @@ import type { DatabaseHandle } from '../db';
 import { userSettings } from '../db/schema';
 import type { AccountWithBalance } from './accounts';
 import { listAccountsWithBalances } from './accounts';
+import { listDebtSnapshots } from './debts';
 import { listGoalsWithDetails, type GoalWithDetails } from './goals';
 import {
   getOwnerPaydayWindow,
@@ -46,6 +47,7 @@ export function getOwnerFinancialOverview(
   const paidMap = getPaidOccurrenceMap(handle, ownerId);
 
   const goals = listGoalsWithDetails(handle, ownerId, payday.lastPaydayDate);
+  const openDebts = listDebtSnapshots(handle, ownerId);
 
   const safeToSpend = computeSafeToSpend({
     today,
@@ -53,7 +55,8 @@ export function getOwnerFinancialOverview(
     rules,
     overrides,
     paidMap,
-    goals
+    goals,
+    debts: openDebts
   });
 
   const startingAvailableCents =

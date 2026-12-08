@@ -1,11 +1,11 @@
 import { json } from '@sveltejs/kit';
 import { shouldUseSecureCookie } from '#lib/server/auth/session';
-import { restoreOwnerBackup } from '#lib/server/backup';
 import {
-  decryptBackupBytes,
+  decryptBackupRawBytes,
   listEncryptedBackupsOnDisk,
   runEncryptedBackupToDisk
 } from '#lib/server/backup/encrypted';
+import { restoreBackupFromBytes } from '#lib/server/backup/zip';
 import { getDbHandle } from '#lib/server/db';
 import type { RequestHandler } from './$types';
 
@@ -36,10 +36,12 @@ export const POST: RequestHandler = async ({ locals, request, cookies, url }) =>
 
     try {
       const buf = Buffer.from(await file.arrayBuffer());
-      const decryptedJson = decryptBackupBytes(buf, passphrase);
-      const parsed = JSON.parse(decryptedJson) as unknown;
-      const restored = restoreOwnerBackup(handle, ownerId, parsed);
-      const restoredTheme = (parsed as { settings?: { theme?: string } })?.settings?.theme;
+      const decryptedBytes = decryptBackupRawBytes(buf, passphrase);
+      const { restored, restoredTheme, restoredReceipts } = restoreBackupFromBytes(
+        handle,
+        ownerId,
+        decryptedBytes
+      );
       if (restoredTheme === 'dark' || restoredTheme === 'light' || restoredTheme === 'system') {
         cookies.set('peel_theme', restoredTheme, {
           path: '/',
@@ -49,7 +51,7 @@ export const POST: RequestHandler = async ({ locals, request, cookies, url }) =>
           maxAge: 60 * 60 * 24 * 365
         });
       }
-      return json({ ok: true, restored });
+      return json({ ok: true, restored, restoredReceipts });
     } catch {
       return json(
         { error: 'Could not decrypt backup. Check your passphrase and file.' },

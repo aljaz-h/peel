@@ -83,18 +83,34 @@ export function getCategoryLimitsForMonth(
 ): CategoryLimitStatus[] {
   const rows = handle.sqlite
     .prepare(
-      `SELECT
+      `WITH expense_parts AS (
+         SELECT t.category_id AS category_id, ABS(t.signed_amount_cents) AS amount_cents
+         FROM transactions t
+         WHERE t.owner_id = ?
+           AND t.deleted_at IS NULL
+           AND t.type = 'expense'
+           AND substr(t.date, 1, 7) = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM transaction_splits s
+             WHERE s.transaction_id = t.id AND s.owner_id = t.owner_id
+           )
+         UNION ALL
+         SELECT s.category_id AS category_id, s.amount_cents AS amount_cents
+         FROM transaction_splits s
+         INNER JOIN transactions t ON t.id = s.transaction_id
+         WHERE t.owner_id = ?
+           AND s.owner_id = ?
+           AND t.deleted_at IS NULL
+           AND t.type = 'expense'
+           AND substr(t.date, 1, 7) = ?
+       )
+       SELECT
          c.id AS categoryId,
          c.name AS categoryName,
          c.monthly_limit_cents AS monthlyLimitCents,
-         COALESCE(SUM(CASE WHEN t.id IS NOT NULL THEN ABS(t.signed_amount_cents) ELSE 0 END), 0) AS spentCents
+         COALESCE(SUM(ep.amount_cents), 0) AS spentCents
        FROM categories c
-       LEFT JOIN transactions t
-         ON t.category_id = c.id
-         AND t.owner_id = c.owner_id
-         AND t.deleted_at IS NULL
-         AND t.type = 'expense'
-         AND substr(t.date, 1, 7) = ?
+       LEFT JOIN expense_parts ep ON ep.category_id = c.id
        WHERE c.owner_id = ?
          AND c.kind = 'expense'
          AND c.archived_at IS NULL
@@ -102,7 +118,7 @@ export function getCategoryLimitsForMonth(
        GROUP BY c.id
        ORDER BY c.sort_order ASC`
     )
-    .all(yearMonth, ownerId) as Array<{
+    .all(ownerId, yearMonth, ownerId, ownerId, yearMonth, ownerId) as Array<{
     categoryId: string;
     categoryName: string;
     monthlyLimitCents: number;

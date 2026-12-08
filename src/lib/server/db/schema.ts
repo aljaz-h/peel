@@ -466,3 +466,101 @@ export const notificationLog = sqliteTable(
     uniqueIndex('idx_notif_log_unique').on(table.ownerId, table.dedupeKey, table.channel)
   ]
 );
+
+export const transactionSplits = sqliteTable(
+  'transaction_splits',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    transactionId: text('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'cascade' }),
+    categoryId: text('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    amountCents: integer('amount_cents').notNull(),
+    note: text('note'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_tx_splits_owner_tx').on(table.ownerId, table.transactionId),
+    index('idx_tx_splits_owner_cat').on(table.ownerId, table.categoryId),
+    check('chk_tx_splits_pos', sql`${table.amountCents} > 0`)
+  ]
+);
+
+export const transactionReceipts = sqliteTable(
+  'transaction_receipts',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    transactionId: text('transaction_id')
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'cascade' }),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_tx_receipts_owner_tx').on(table.ownerId, table.transactionId),
+    check('chk_tx_receipts_size', sql`${table.sizeBytes} > 0`)
+  ]
+);
+
+export const debts = sqliteTable(
+  'debts',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['owed_to_me', 'i_owe'] }).notNull(),
+    personName: text('person_name').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    paidCents: integer('paid_cents').notNull().default(0),
+    dueDate: text('due_date'), // YYYY-MM-DD nullable
+    linkedRecurringRuleId: text('linked_recurring_rule_id').references(() => recurringRules.id, {
+      onDelete: 'set null'
+    }),
+    note: text('note'),
+    settledAt: integer('settled_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    index('idx_debts_owner_dir').on(table.ownerId, table.direction, table.settledAt),
+    index('idx_debts_owner_due').on(table.ownerId, table.dueDate),
+    check('chk_debts_amount_pos', sql`${table.amountCents} > 0`),
+    check('chk_debts_paid_bounds', sql`${table.paidCents} >= 0 AND ${table.paidCents} <= ${table.amountCents}`)
+  ]
+);
+
+export const debtPayments = sqliteTable(
+  'debt_payments',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    debtId: text('debt_id')
+      .notNull()
+      .references(() => debts.id, { onDelete: 'cascade' }),
+    amountCents: integer('amount_cents').notNull(),
+    date: text('date').notNull(), // YYYY-MM-DD
+    linkedTransactionId: text('linked_transaction_id').references(() => transactions.id, {
+      onDelete: 'set null'
+    }),
+    note: text('note'),
+    createdAt: integer('created_at').notNull()
+  },
+  (table) => [
+    index('idx_debt_payments_owner_debt').on(table.ownerId, table.debtId),
+    check('chk_debt_payments_pos', sql`${table.amountCents} > 0`)
+  ]
+);

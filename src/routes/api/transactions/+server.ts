@@ -27,7 +27,19 @@ const CreateTxSchema = z
     clientId: z.string().max(128).nullable().optional(),
     recurringRuleId: z.string().nullable().optional(),
     recurringDueDate: z.string().refine(isValidIsoDate).nullable().optional(),
-    repeatMonthly: z.boolean().optional()
+    repeatMonthly: z.boolean().optional(),
+    splits: z
+      .array(
+        z.object({
+          categoryId: z.string().nullable(),
+          amountCents: z.number().int().positive(),
+          note: z.string().max(200).nullable().optional()
+        })
+      )
+      .min(2)
+      .max(20)
+      .nullable()
+      .optional()
   })
   .refine(
     (d) =>
@@ -142,7 +154,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     const result = createTransaction(handle, ownerId, {
       ...parsed.data,
       recurringRuleId,
-      recurringDueDate
+      recurringDueDate,
+      splits: parsed.data.splits ?? null
     });
     return json(
       { ok: true, id: result.id, deduplicated: result.deduplicated },

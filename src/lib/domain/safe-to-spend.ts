@@ -1,6 +1,11 @@
 import { computeActiveBillCushions, type BillCushionItem } from './bill-cushion';
 import { addDays } from './dates';
 import {
+  computeDebtImpactBeforePayday,
+  type DebtSnapshot,
+  type UpcomingDebtItem
+} from './debts';
+import {
   generateRuleOccurrences,
   resolvePaydayWindow,
   type OccurrenceOverride,
@@ -35,11 +40,13 @@ export interface SafeToSpendBreakdown {
   reservedGoalSavingsCents: number;
   unpaidBillsCents: number;
   billCushionsCents: number;
+  upcomingDebtsCents: number;
   plannedGoalsCents: number;
   spendableAccounts: Array<{ id: string; name: string; balanceCents: number }>;
   reservedGoals: Array<{ id: string; name: string; reservedCents: number }>;
   unpaidBills: RecurringOccurrence[];
   billCushions: BillCushionItem[];
+  upcomingDebts: UpcomingDebtItem[];
   plannedGoals: Array<{ id: string; name: string; remainingPlannedCents: number }>;
 }
 
@@ -60,6 +67,7 @@ export function computeSafeToSpend(input: {
   overrides: readonly OccurrenceOverride[];
   paidMap: ReadonlyMap<string, string>;
   goals: readonly GoalSnapshot[];
+  debts?: readonly DebtSnapshot[];
 }): SafeToSpendBreakdown {
   const payday = resolvePaydayWindow(input.rules, input.today, input.overrides);
 
@@ -134,11 +142,23 @@ export function computeSafeToSpend(input: {
   }
   const plannedGoalsCents = plannedGoals.reduce((s, g) => s + g.remainingPlannedCents, 0);
 
+  // 5. Open "I owe" debts due strictly before next payday (never double-counted with tracked bills;
+  //    money owed TO me never raises Safe to spend).
+  const countedRuleIds = new Set(unpaidBills.map((b) => b.ruleId));
+  const debtImpact = computeDebtImpactBeforePayday({
+    debts: input.debts ?? [],
+    nextPaydayDate: payday.nextPaydayDate,
+    countedRuleIds
+  });
+  const upcomingDebtsCents = debtImpact.owingBeforePaydayCents;
+  const upcomingDebts = debtImpact.items;
+
   const safeToSpendCents =
     spendableBalanceCents -
     reservedGoalSavingsCents -
     unpaidBillsCents -
     billCushionsCents -
+    upcomingDebtsCents -
     plannedGoalsCents;
 
   const dailyAllowanceCents = Math.trunc(safeToSpendCents / Math.max(1, payday.daysUntilPayday));
@@ -151,11 +171,13 @@ export function computeSafeToSpend(input: {
     reservedGoalSavingsCents,
     unpaidBillsCents,
     billCushionsCents,
+    upcomingDebtsCents,
     plannedGoalsCents,
     spendableAccounts,
     reservedGoals,
     unpaidBills,
     billCushions,
+    upcomingDebts,
     plannedGoals
   };
 }

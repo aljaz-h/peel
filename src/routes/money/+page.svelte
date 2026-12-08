@@ -7,10 +7,12 @@
   import { APP_NAME } from '#lib/config';
   import CsvImportModal from '#lib/components/features/CsvImportModal.svelte';
   import FavoritesBar from '#lib/components/features/FavoritesBar.svelte';
+  import OwedAndOwingCard from '#lib/components/features/OwedAndOwingCard.svelte';
   import {
     Button,
     Chip,
     EmptyState,
+    Modal,
     MoneyAmount,
     SegmentedControl,
     Select,
@@ -18,6 +20,7 @@
     showToast,
     showUndoToast
   } from '#lib/components/ui';
+  import { formatCents } from '#lib/domain/money';
   import { formatShortDate } from '#lib/domain/dates';
   import type { TransactionCursor, TransactionRow } from '#lib/server/queries/transactions';
   import { balanceCheckModal } from '#lib/stores/balance-check.svelte';
@@ -36,6 +39,23 @@
   let hasMore = $state(false);
   let loadingMore = $state(false);
   let importModalOpen = $state(false);
+  let activeReceipt = $state<{ id: string; description: string } | null>(null);
+  let receiptModalOpen = $state(false);
+
+  function openReceipt(id: string, description: string) {
+    activeReceipt = { id, description };
+    receiptModalOpen = true;
+  }
+
+  async function removeReceipt(id: string) {
+    const res = await fetch(`/api/receipts/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      receiptModalOpen = false;
+      activeReceipt = null;
+      await invalidateAll();
+      showToast('Receipt removed');
+    }
+  }
 
   let filterType = $state<'all' | 'income' | 'expense'>('all');
   let filterCategory = $state('');
@@ -330,12 +350,39 @@
             <td data-label="Date" class="cell-muted">
               {formatShortDate(row.date, preferences.locale)}
             </td>
-            <th scope="row" data-label="What" class="cell-what">{row.description}</th>
+            <th scope="row" data-label="What" class="cell-what">
+              <span>{row.description}</span>
+              {#if row.receipts && row.receipts.length > 0}
+                {#each row.receipts as rc (rc.id)}
+                  <button
+                    type="button"
+                    class="receipt-pill"
+                    onclick={() => openReceipt(rc.id, row.description)}
+                  >
+                    Receipt
+                  </button>
+                {/each}
+              {/if}
+              {#if row.splits && row.splits.length > 0}
+                <div class="split-summary">
+                  {#each row.splits as sp (sp.id)}
+                    <span class="split-summary__part">
+                      {sp.categoryName}
+                      <span class="peel-amount" data-blur={preferences.blurAmounts}>
+                        {formatCents(sp.amountCents, { currencyCode: preferences.currencyCode, locale: preferences.locale })}
+                      </span>
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+            </th>
             <td data-label="Category">
               {#if row.type === 'transfer'}
                 <Chip tone="sky">Transfer</Chip>
               {:else if row.type === 'adjustment'}
                 <Chip tone="neutral">Adjustment</Chip>
+              {:else if row.splits && row.splits.length > 0}
+                <Chip tone="sky">Split ({row.splits.length})</Chip>
               {:else if row.categoryName}
                 <Chip tone={row.type === 'income' ? 'lime' : 'neutral'}>{row.categoryName}</Chip>
               {:else}
@@ -405,9 +452,41 @@
       </div>
     {/if}
   </section>
+
+  <!-- Owed & owing -->
+  <OwedAndOwingCard debts={data.debts} accounts={data.accounts} today={data.today} />
 </div>
 
 <CsvImportModal bind:open={importModalOpen} accounts={data.accounts} />
+
+<Modal
+  bind:open={receiptModalOpen}
+  title={activeReceipt ? `Receipt — ${activeReceipt.description}` : 'Receipt'}
+  maxWidth="580px"
+>
+  {#if activeReceipt}
+    <div class="receipt-viewer">
+      <img
+        src={`/api/receipts/${activeReceipt.id}`}
+        alt={`Receipt for ${activeReceipt.description}`}
+        class="receipt-viewer__img"
+      />
+      <div class="receipt-viewer__actions">
+        <Button
+          type="button"
+          variant="danger"
+          size="sm"
+          onclick={() => activeReceipt && void removeReceipt(activeReceipt.id)}
+        >
+          Delete receipt
+        </Button>
+        <Button type="button" variant="outline" size="sm" onclick={() => (receiptModalOpen = false)}>
+          Close
+        </Button>
+      </div>
+    </div>
+  {/if}
+</Modal>
 
 <style>
   .money-page {
@@ -631,5 +710,54 @@
     .filters {
       grid-template-columns: 1fr;
     }
+  }
+  .receipt-pill {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background-color: var(--raised);
+    color: var(--sky-text);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .split-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .split-summary__part {
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background-color: var(--raised);
+  }
+
+  .receipt-viewer {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .receipt-viewer__img {
+    width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .receipt-viewer__actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
   }
 </style>

@@ -308,16 +308,18 @@ describe('recurring rule track_from_date across Safe to spend, forecast, calenda
         createdAt
       );
 
-    // 2. Apply migration 0002 (and subsequent migrations through 0005) on the populated DB
+    // 2. Apply migration 0002 (and subsequent migrations through 0006) on the populated DB
     const sql3 = fs.readFileSync(path.resolve('drizzle/0003_bored_dragon_lord.sql'), 'utf-8');
     const sql4 = fs.readFileSync(path.resolve('drizzle/0004_chunky_gauntlet.sql'), 'utf-8');
     const sql5 = fs.readFileSync(path.resolve('drizzle/0005_hesitant_malcolm_colcord.sql'), 'utf-8');
+    const sql6 = fs.readFileSync(path.resolve('drizzle/0006_stale_lila_cheney.sql'), 'utf-8');
     sqlite.pragma('foreign_keys = OFF');
     for (const stmt of [
       ...sql2.split('--> statement-breakpoint'),
       ...sql3.split('--> statement-breakpoint'),
       ...sql4.split('--> statement-breakpoint'),
-      ...sql5.split('--> statement-breakpoint')
+      ...sql5.split('--> statement-breakpoint'),
+      ...sql6.split('--> statement-breakpoint')
     ]) {
       if (stmt.trim()) sqlite.exec(stmt);
     }

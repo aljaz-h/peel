@@ -7,6 +7,8 @@ import type { DatabaseHandle } from '../db';
 import {
   accounts,
   categories,
+  debtPayments,
+  debts,
   dismissedSubscriptionSuggestions,
   favorites,
   goalContributions,
@@ -14,7 +16,9 @@ import {
   recurringOccurrenceOverrides,
   recurringPriceHistory,
   recurringRules,
+  transactionReceipts,
   transactions,
+  transactionSplits,
   userSettings
 } from '../db/schema';
 
@@ -179,6 +183,51 @@ const BackupDismissedSubSchema = z.object({
   dismissedAt: z.number().int()
 });
 
+const BackupTransactionSplitSchema = z.object({
+  id: z.string().min(1).max(128),
+  transactionId: z.string().min(1),
+  categoryId: z.string().nullable(),
+  amountCents: z.number().int().positive(),
+  note: z.string().nullable(),
+  sortOrder: z.number().int(),
+  createdAt: z.number().int()
+});
+
+const BackupTransactionReceiptSchema = z.object({
+  id: z.string().min(1).max(128),
+  transactionId: z.string().min(1),
+  fileName: z.string().regex(/^[a-f0-9-]{8,64}\.(jpg|png|webp)$/),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  sizeBytes: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  createdAt: z.number().int()
+});
+
+const BackupDebtSchema = z.object({
+  id: z.string().min(1).max(128),
+  direction: z.enum(['owed_to_me', 'i_owe']),
+  personName: z.string().min(1).max(160),
+  amountCents: z.number().int().positive(),
+  paidCents: z.number().int().min(0),
+  dueDate: z.string().refine(isValidIsoDate).nullable(),
+  linkedRecurringRuleId: z.string().nullable().optional(),
+  note: z.string().nullable(),
+  settledAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int()
+});
+
+const BackupDebtPaymentSchema = z.object({
+  id: z.string().min(1).max(128),
+  debtId: z.string().min(1),
+  amountCents: z.number().int().positive(),
+  date: z.string().refine(isValidIsoDate),
+  linkedTransactionId: z.string().nullable(),
+  note: z.string().nullable(),
+  createdAt: z.number().int()
+});
+
 export const PeelBackupSchema = z.object({
   format: z.enum(['peel-backup-v1', 'peel-backup-v2']),
   exportedAt: z.string(),
@@ -192,7 +241,11 @@ export const PeelBackupSchema = z.object({
   goals: z.array(BackupGoalSchema).optional(),
   goalContributions: z.array(BackupGoalContributionSchema).optional(),
   favorites: z.array(BackupFavoriteSchema).optional(),
-  dismissedSubscriptionSuggestions: z.array(BackupDismissedSubSchema).optional()
+  dismissedSubscriptionSuggestions: z.array(BackupDismissedSubSchema).optional(),
+  transactionSplits: z.array(BackupTransactionSplitSchema).optional(),
+  transactionReceipts: z.array(BackupTransactionReceiptSchema).optional(),
+  debts: z.array(BackupDebtSchema).optional(),
+  debtPayments: z.array(BackupDebtPaymentSchema).optional()
 });
 
 export type PeelBackupPayload = z.infer<typeof PeelBackupSchema>;
@@ -378,6 +431,67 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     .where(eq(dismissedSubscriptionSuggestions.ownerId, ownerId))
     .all();
 
+  const ownerSplits = handle.db
+    .select({
+      id: transactionSplits.id,
+      transactionId: transactionSplits.transactionId,
+      categoryId: transactionSplits.categoryId,
+      amountCents: transactionSplits.amountCents,
+      note: transactionSplits.note,
+      sortOrder: transactionSplits.sortOrder,
+      createdAt: transactionSplits.createdAt
+    })
+    .from(transactionSplits)
+    .where(eq(transactionSplits.ownerId, ownerId))
+    .all();
+
+  const ownerReceipts = handle.db
+    .select({
+      id: transactionReceipts.id,
+      transactionId: transactionReceipts.transactionId,
+      fileName: transactionReceipts.fileName,
+      mimeType: transactionReceipts.mimeType,
+      sizeBytes: transactionReceipts.sizeBytes,
+      width: transactionReceipts.width,
+      height: transactionReceipts.height,
+      createdAt: transactionReceipts.createdAt
+    })
+    .from(transactionReceipts)
+    .where(eq(transactionReceipts.ownerId, ownerId))
+    .all() as Array<z.infer<typeof BackupTransactionReceiptSchema>>;
+
+  const ownerDebts = handle.db
+    .select({
+      id: debts.id,
+      direction: debts.direction,
+      personName: debts.personName,
+      amountCents: debts.amountCents,
+      paidCents: debts.paidCents,
+      dueDate: debts.dueDate,
+      linkedRecurringRuleId: debts.linkedRecurringRuleId,
+      note: debts.note,
+      settledAt: debts.settledAt,
+      createdAt: debts.createdAt,
+      updatedAt: debts.updatedAt
+    })
+    .from(debts)
+    .where(eq(debts.ownerId, ownerId))
+    .all();
+
+  const ownerDebtPayments = handle.db
+    .select({
+      id: debtPayments.id,
+      debtId: debtPayments.debtId,
+      amountCents: debtPayments.amountCents,
+      date: debtPayments.date,
+      linkedTransactionId: debtPayments.linkedTransactionId,
+      note: debtPayments.note,
+      createdAt: debtPayments.createdAt
+    })
+    .from(debtPayments)
+    .where(eq(debtPayments.ownerId, ownerId))
+    .all();
+
   return {
     format: 'peel-backup-v2',
     exportedAt: new Date().toISOString(),
@@ -407,7 +521,11 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
     goals: ownerGoals,
     goalContributions: ownerGoalContribs,
     favorites: ownerFavorites,
-    dismissedSubscriptionSuggestions: ownerDismissedSubs
+    dismissedSubscriptionSuggestions: ownerDismissedSubs,
+    transactionSplits: ownerSplits,
+    transactionReceipts: ownerReceipts,
+    debts: ownerDebts,
+    debtPayments: ownerDebtPayments
   };
 }
 
@@ -428,6 +546,10 @@ export function restoreOwnerBackup(
   const overridesList = parsed.recurringOccurrenceOverrides ?? [];
   const goalsList = parsed.goals ?? [];
   const contribsList = parsed.goalContributions ?? [];
+  const splitsList = parsed.transactionSplits ?? [];
+  const receiptsList = parsed.transactionReceipts ?? [];
+  const debtsList = parsed.debts ?? [];
+  const debtPaymentsList = parsed.debtPayments ?? [];
   const favoritesList = parsed.favorites ?? [];
   const dismissedSubsList = parsed.dismissedSubscriptionSuggestions ?? [];
 
@@ -498,15 +620,21 @@ export function restoreOwnerBackup(
   const txIdMap = new Map<string, string>();
   const txGroupMap = new Map<string, string>();
   const goalMap = new Map<string, string>();
+  const debtMap = new Map<string, string>();
 
   for (const a of parsed.accounts) acctMap.set(a.id, randomUUID());
   for (const c of parsed.categories) catMap.set(c.id, randomUUID());
   for (const r of rulesList) ruleMap.set(r.id, randomUUID());
   for (const t of parsed.transactions) txIdMap.set(t.id, randomUUID());
   for (const g of goalsList) goalMap.set(g.id, randomUUID());
+  for (const d of debtsList) debtMap.set(d.id, randomUUID());
 
   const runRestore = handle.sqlite.transaction(() => {
     // Clear current owner's ledger data (triggers keep transactions_fts in sync)
+    handle.db.delete(debtPayments).where(eq(debtPayments.ownerId, ownerId)).run();
+    handle.db.delete(debts).where(eq(debts.ownerId, ownerId)).run();
+    handle.db.delete(transactionReceipts).where(eq(transactionReceipts.ownerId, ownerId)).run();
+    handle.db.delete(transactionSplits).where(eq(transactionSplits.ownerId, ownerId)).run();
     handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
     handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();
@@ -778,6 +906,87 @@ export function restoreOwnerBackup(
         })
         .run();
     }
+
+    for (const sp of splitsList) {
+      const mappedTxId = txIdMap.get(sp.transactionId);
+      if (!mappedTxId) continue;
+      handle.db
+        .insert(transactionSplits)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          transactionId: mappedTxId,
+          categoryId: sp.categoryId ? (catMap.get(sp.categoryId) ?? null) : null,
+          amountCents: sp.amountCents,
+          note: sp.note,
+          sortOrder: sp.sortOrder,
+          createdAt: sp.createdAt
+        })
+        .run();
+    }
+
+    for (const rc of receiptsList) {
+      const mappedTxId = txIdMap.get(rc.transactionId);
+      if (!mappedTxId) continue;
+      handle.db
+        .insert(transactionReceipts)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          transactionId: mappedTxId,
+          fileName: rc.fileName,
+          mimeType: rc.mimeType,
+          sizeBytes: rc.sizeBytes,
+          width: rc.width,
+          height: rc.height,
+          createdAt: rc.createdAt
+        })
+        .run();
+    }
+
+    for (const d of debtsList) {
+      const mappedDebtId = debtMap.get(d.id)!;
+      const boundedPaid = Math.min(d.amountCents, Math.max(0, d.paidCents));
+      handle.db
+        .insert(debts)
+        .values({
+          id: mappedDebtId,
+          ownerId,
+          direction: d.direction,
+          personName: d.personName,
+          amountCents: d.amountCents,
+          paidCents: boundedPaid,
+          dueDate: d.dueDate,
+          linkedRecurringRuleId: d.linkedRecurringRuleId
+            ? (ruleMap.get(d.linkedRecurringRuleId) ?? null)
+            : null,
+          note: d.note,
+          settledAt: d.settledAt,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt
+        })
+        .run();
+    }
+
+    for (const dp of debtPaymentsList) {
+      const mappedDebtId = debtMap.get(dp.debtId);
+      if (!mappedDebtId) continue;
+      handle.db
+        .insert(debtPayments)
+        .values({
+          id: randomUUID(),
+          ownerId,
+          debtId: mappedDebtId,
+          amountCents: dp.amountCents,
+          date: dp.date,
+          linkedTransactionId: dp.linkedTransactionId
+            ? (txIdMap.get(dp.linkedTransactionId) ?? null)
+            : null,
+          note: dp.note,
+          createdAt: dp.createdAt
+        })
+        .run();
+    }
   });
 
   runRestore();
@@ -794,6 +1003,10 @@ export function restoreOwnerBackup(
 export function deleteAllOwnerData(handle: DatabaseHandle, ownerId: string): void {
   const now = Date.now();
   const tx = handle.sqlite.transaction(() => {
+    handle.db.delete(debtPayments).where(eq(debtPayments.ownerId, ownerId)).run();
+    handle.db.delete(debts).where(eq(debts.ownerId, ownerId)).run();
+    handle.db.delete(transactionReceipts).where(eq(transactionReceipts.ownerId, ownerId)).run();
+    handle.db.delete(transactionSplits).where(eq(transactionSplits.ownerId, ownerId)).run();
     handle.db.delete(goalContributions).where(eq(goalContributions.ownerId, ownerId)).run();
     handle.db.delete(goals).where(eq(goals.ownerId, ownerId)).run();
     handle.db.delete(favorites).where(eq(favorites.ownerId, ownerId)).run();

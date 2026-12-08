@@ -83,24 +83,43 @@ export function getStatsSummary(
     });
   }
 
-  // Category breakdown for selected period
+  // Category breakdown for selected period (uses split parts when a transaction is split,
+  // never double-counting the parent transaction).
   const catRows = handle.sqlite
     .prepare(
-      `SELECT
-         t.category_id AS categoryId,
+      `WITH expense_parts AS (
+         SELECT t.category_id AS category_id, -t.signed_amount_cents AS amount_cents
+         FROM transactions t
+         WHERE t.owner_id = ?
+           AND t.deleted_at IS NULL
+           AND t.type = 'expense'
+           AND t.date >= ?
+           AND t.date <= ?
+           AND NOT EXISTS (
+             SELECT 1 FROM transaction_splits s
+             WHERE s.transaction_id = t.id AND s.owner_id = t.owner_id
+           )
+         UNION ALL
+         SELECT s.category_id AS category_id, s.amount_cents AS amount_cents
+         FROM transaction_splits s
+         INNER JOIN transactions t ON t.id = s.transaction_id
+         WHERE t.owner_id = ?
+           AND s.owner_id = ?
+           AND t.deleted_at IS NULL
+           AND t.type = 'expense'
+           AND t.date >= ?
+           AND t.date <= ?
+       )
+       SELECT
+         ep.category_id AS categoryId,
          COALESCE(c.name, 'Other') AS name,
-         COALESCE(SUM(-t.signed_amount_cents), 0) AS spentCents
-       FROM transactions t
-       LEFT JOIN categories c ON c.id = t.category_id
-       WHERE t.owner_id = ?
-         AND t.deleted_at IS NULL
-         AND t.type = 'expense'
-         AND t.date >= ?
-         AND t.date <= ?
-       GROUP BY t.category_id, COALESCE(c.name, 'Other')
+         COALESCE(SUM(ep.amount_cents), 0) AS spentCents
+       FROM expense_parts ep
+       LEFT JOIN categories c ON c.id = ep.category_id
+       GROUP BY ep.category_id, COALESCE(c.name, 'Other')
        ORDER BY spentCents DESC`
     )
-    .all(ownerId, rangeStart, today) as Array<{
+    .all(ownerId, rangeStart, today, ownerId, ownerId, rangeStart, today) as Array<{
     categoryId: string | null;
     name: string;
     spentCents: number;
