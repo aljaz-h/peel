@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+.svelte-kit
+build
+data
+node_modules
+playwright-report
+test-results
+*.log
