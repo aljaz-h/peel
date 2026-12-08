@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { shouldUseSecureCookie } from '#lib/server/auth/session';
 import { restoreOwnerBackup } from '#lib/server/backup';
 import {
   decryptBackupBytes,
@@ -15,7 +16,7 @@ export const GET: RequestHandler = () => {
   });
 };
 
-export const POST: RequestHandler = async ({ locals, request }) => {
+export const POST: RequestHandler = async ({ locals, request, cookies, url }) => {
   const ownerId = locals.user!.id;
   const contentType = request.headers.get('content-type') ?? '';
   const handle = getDbHandle();
@@ -38,6 +39,16 @@ export const POST: RequestHandler = async ({ locals, request }) => {
       const decryptedJson = decryptBackupBytes(buf, passphrase);
       const parsed = JSON.parse(decryptedJson) as unknown;
       const restored = restoreOwnerBackup(handle, ownerId, parsed);
+      const restoredTheme = (parsed as { settings?: { theme?: string } })?.settings?.theme;
+      if (restoredTheme === 'dark' || restoredTheme === 'light' || restoredTheme === 'system') {
+        cookies.set('peel_theme', restoredTheme, {
+          path: '/',
+          httpOnly: false,
+          sameSite: 'lax',
+          secure: shouldUseSecureCookie(url, request.headers),
+          maxAge: 60 * 60 * 24 * 365
+        });
+      }
       return json({ ok: true, restored });
     } catch {
       return json(
