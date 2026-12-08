@@ -154,7 +154,8 @@ export interface MonthSummary {
 export function getMonthSummary(
   handle: DatabaseHandle,
   ownerId: string,
-  monthYyyyMm: string | null
+  monthYyyyMm: string | null,
+  precomputedSpendableCents?: number
 ): MonthSummary {
   const hasMonth = Boolean(monthYyyyMm && /^\d{4}-\d{2}$/.test(monthYyyyMm));
   const dateFilter = hasMonth ? 'AND date >= ? AND date <= ?' : '';
@@ -184,30 +185,41 @@ export function getMonthSummary(
     incomeCount: row?.incomeCount ?? 0,
     spentCents: row?.spentCents ?? 0,
     spentCategoryCount: row?.spentCategoryCount ?? 0,
-    spendableBalanceCents: getSpendableBalanceCents(handle, ownerId)
+    spendableBalanceCents:
+      precomputedSpendableCents ?? getSpendableBalanceCents(handle, ownerId)
   };
 }
 
 /**
- * O(log N) month list using B-tree edge seeks on idx_tx_owner_date_id.
+ * O(log N) month list using two single-row B-tree edge seeks on idx_tx_owner_date_id.
  */
 export function listAvailableMonths(
   handle: DatabaseHandle,
   ownerId: string,
   currentMonthYyyyMm: string
 ): string[] {
-  const bounds = handle.sqlite
+  const minRow = handle.sqlite
     .prepare(
-      `SELECT MIN(date) AS minDate, MAX(date) AS maxDate
-       FROM transactions
-       WHERE owner_id = ? AND deleted_at IS NULL`
+      `SELECT date FROM transactions
+       WHERE owner_id = ? AND deleted_at IS NULL
+       ORDER BY date ASC, id ASC
+       LIMIT 1`
     )
-    .get(ownerId) as { minDate: string | null; maxDate: string | null } | undefined;
+    .get(ownerId) as { date: string } | undefined;
 
-  const minYm = bounds?.minDate ? bounds.minDate.slice(0, 7) : currentMonthYyyyMm;
+  const maxRow = handle.sqlite
+    .prepare(
+      `SELECT date FROM transactions
+       WHERE owner_id = ? AND deleted_at IS NULL
+       ORDER BY date DESC, id DESC
+       LIMIT 1`
+    )
+    .get(ownerId) as { date: string } | undefined;
+
+  const minYm = minRow?.date ? minRow.date.slice(0, 7) : currentMonthYyyyMm;
   const maxYm =
-    bounds?.maxDate && bounds.maxDate.slice(0, 7) > currentMonthYyyyMm
-      ? bounds.maxDate.slice(0, 7)
+    maxRow?.date && maxRow.date.slice(0, 7) > currentMonthYyyyMm
+      ? maxRow.date.slice(0, 7)
       : currentMonthYyyyMm;
 
   const months: string[] = [];

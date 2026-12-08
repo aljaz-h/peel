@@ -28,7 +28,7 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     await page.getByRole('button', { name: /Start using Peel/i }).click();
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { name: /Welcome to Peel/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Your money at a glance/i })).toBeVisible();
     await expect(page.locator('.desktop-header img[src="/logo-on-dark.svg"]')).toBeVisible();
 
     expect(externalRequests).toEqual([]);
@@ -44,12 +44,13 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     await page.getByRole('button', { name: /^Log in$/i }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    // Initially visible amount
-    await expect(page.getByText('€0.00')).toBeVisible();
+    // Initially visible amount on hero card
+    const heroCard = page.locator('.hero-card');
+    await expect(heroCard.getByText('€0.00')).toBeVisible();
 
     // Toggle blur amounts on
     await page.getByRole('button', { name: /Blur amounts/i }).click();
-    await expect(page.getByLabel('Amount hidden')).toBeVisible();
+    await expect(heroCard.getByLabel('Amount hidden')).toBeVisible();
 
     // Toggle light mode
     await page.getByRole('button', { name: /Switch to light mode/i }).click();
@@ -58,12 +59,12 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     // Reload and confirm persistence
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await expect(page.getByLabel('Amount hidden')).toBeVisible();
+    await expect(heroCard.getByLabel('Amount hidden')).toBeVisible();
 
     // Restore dark mode & visible amounts for subsequent checks
     await page.getByRole('button', { name: /Switch to dark mode/i }).click();
     await page.getByRole('button', { name: /Show amounts/i }).click();
-    await expect(page.getByText('€0.00')).toBeVisible();
+    await expect(heroCard.getByText('€0.00')).toBeVisible();
   });
 
   test('supports Settings updates, password change, logout, and login rate limiting', async ({

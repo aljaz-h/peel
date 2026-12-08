@@ -7,7 +7,7 @@ import {
 } from '#lib/server/queries/transactions';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, parent }) => {
   const ownerId = locals.user!.id;
   const handle = getDbHandle();
   const today = todayInTimezone(locals.settings.timezone);
@@ -24,6 +24,11 @@ export const load: PageServerLoad = ({ locals, url }) => {
   const month = monthParam === 'all' ? null : monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : currentMonth;
   const q = url.searchParams.get('q')?.trim() || null;
 
+  const { accounts } = await parent();
+  const spendableBalanceCents = accounts
+    .filter((a) => a.isSpendable)
+    .reduce((sum, a) => sum + a.balanceCents, 0);
+
   const page = listTransactionsPage(handle, ownerId, {
     type,
     categoryId,
@@ -32,7 +37,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
     limit: 30
   });
 
-  const summary = getMonthSummary(handle, ownerId, month);
+  const summary = getMonthSummary(handle, ownerId, month, spendableBalanceCents);
   const availableMonths = listAvailableMonths(handle, ownerId, currentMonth);
 
   return {

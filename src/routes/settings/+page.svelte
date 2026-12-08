@@ -49,8 +49,14 @@
   let acctSpendable = $state(true);
 
   // Category state (drag + keyboard reorderable with svelte-dnd-action)
-  let expenseCategories = $state<CategoryRecord[]>([]);
-  let incomeCategories = $state<CategoryRecord[]>([]);
+  // Writable $derived keeps initial items present synchronously when use:dndzone mounts
+  // and re-syncs automatically whenever data.allCategories reloads.
+  let expenseCategories = $derived<CategoryRecord[]>(
+    data.allCategories.filter((c) => c.kind === 'expense' && !c.archivedAt).map((c) => ({ ...c }))
+  );
+  const incomeCategories = $derived<CategoryRecord[]>(
+    data.allCategories.filter((c) => c.kind === 'income' && !c.archivedAt).map((c) => ({ ...c }))
+  );
   let newCategoryName = $state('');
   let newCategoryKind = $state<'expense' | 'income'>('expense');
   let renamingCat = $state<CategoryRecord | null>(null);
@@ -70,8 +76,6 @@
     theme = data.settings.theme;
     currencyCode = data.settings.currencyCode;
     blurAmounts = data.settings.blurAmounts;
-    expenseCategories = data.allCategories.filter((c) => c.kind === 'expense' && !c.archivedAt);
-    incomeCategories = data.allCategories.filter((c) => c.kind === 'income' && !c.archivedAt);
   });
 
   const themeOptions = [
@@ -116,11 +120,11 @@
   }
 
   function handleDndConsider(e: CustomEvent<DndEvent<CategoryRecord>>) {
-    expenseCategories = e.detail.items;
+    expenseCategories = [...e.detail.items];
   }
 
   async function handleDndFinalize(e: CustomEvent<DndEvent<CategoryRecord>>) {
-    expenseCategories = e.detail.items;
+    expenseCategories = [...e.detail.items];
     const orderedIds = expenseCategories.map((c) => c.id);
     const res = await fetch('/api/categories/reorder', {
       method: 'POST',
@@ -128,7 +132,6 @@
       body: JSON.stringify({ orderedIds })
     });
     if (res.ok) {
-      await invalidateAll();
       showToast('Category order saved');
     }
   }

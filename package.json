@@ -22,7 +22,8 @@
     "test:e2e": "playwright test",
     "test": "npm run check && npm run test:unit && npm run test:e2e",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/lib/server/db/migrate-cli.ts"
+    "db:migrate": "tsx src/lib/server/db/migrate-cli.ts",
+    "seed:500k": "tsx scripts/seed-500k.ts"
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.1",

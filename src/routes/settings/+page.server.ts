@@ -17,7 +17,6 @@ import { getDb, getDbHandle } from '#lib/server/db';
 import { users, userSettings } from '#lib/server/db/schema';
 import {
   createAccount,
-  listAccountsWithBalances,
   setAccountArchived,
   updateAccount
 } from '#lib/server/queries/accounts';
@@ -58,12 +57,49 @@ const CategorySchema = z.object({
   kind: z.enum(['expense', 'income']).default('expense')
 });
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, parent }) => {
   const handle = getDbHandle();
   const ownerId = locals.user!.id;
+  const { accounts: activeAccounts } = await parent();
+
+  // Only hit the DB for archived accounts (usually 0) rather than re-aggregating all 500k rows
+  const archivedRows = handle.sqlite
+    .prepare(
+      `SELECT
+         a.id,
+         a.name,
+         a.type,
+         a.starting_balance_cents AS startingBalanceCents,
+         a.starting_balance_cents + COALESCE(
+           (SELECT SUM(t.signed_amount_cents) FROM transactions t
+            WHERE t.owner_id = a.owner_id AND t.deleted_at IS NULL AND t.account_id = a.id),
+           0
+         ) AS balanceCents,
+         a.is_spendable AS isSpendable,
+         a.sort_order AS sortOrder,
+         a.archived_at AS archivedAt
+       FROM accounts a
+       WHERE a.owner_id = ? AND a.archived_at IS NOT NULL
+       ORDER BY a.sort_order ASC, a.created_at ASC`
+    )
+    .all(ownerId) as Array<{
+    id: string;
+    name: string;
+    type: 'checking' | 'card' | 'cash' | 'savings';
+    startingBalanceCents: number;
+    balanceCents: number;
+    isSpendable: number;
+    sortOrder: number;
+    archivedAt: number;
+  }>;
+
+  const allAccounts = [
+    ...activeAccounts,
+    ...archivedRows.map((r) => ({ ...r, isSpendable: Boolean(r.isSpendable) }))
+  ];
 
   return {
-    allAccounts: listAccountsWithBalances(handle, ownerId, true),
+    allAccounts,
     allCategories: listCategories(handle, ownerId, true),
     trashCount: listTrash(handle, ownerId, 200).length
   };

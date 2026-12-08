@@ -17,13 +17,7 @@ export const load: LayoutServerLoad = ({ locals }) => {
 
   const handle = getDbHandle();
   const ownerId = locals.user.id;
-  const accounts = listAccountsWithBalances(handle, ownerId, false).map((a) => ({
-    id: a.id,
-    name: a.name,
-    type: a.type,
-    isSpendable: a.isSpendable,
-    balanceCents: a.balanceCents
-  }));
+  const accounts = listAccountsWithBalances(handle, ownerId, false);
   const categories = listCategories(handle, ownerId, false).map((c) => ({
     id: c.id,
     name: c.name,
