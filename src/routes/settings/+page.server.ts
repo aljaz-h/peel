@@ -122,6 +122,10 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     trashCount: listTrash(handle, ownerId, 200).length,
     payday,
     comfortCents: settingsRow?.comfortCents ?? 5000,
+    extras: {
+      weeklyCheckinEnabled: settingsRow?.weeklyCheckinEnabled ?? false,
+      showNoSpendStreaks: settingsRow?.showNoSpendStreaks ?? false
+    },
     security: {
       ...getTwoFactorStatus(handle, ownerId),
       passkeys: listUserPasskeys(handle, ownerId)

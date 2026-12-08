@@ -1,7 +1,9 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { APP_NAME } from '#lib/config';
+  import MonthlyRecapCard from '#lib/components/features/MonthlyRecapCard.svelte';
   import MonthlySpendingChart from '#lib/components/features/MonthlySpendingChart.svelte';
+  import NoSpendStreakCard from '#lib/components/features/NoSpendStreakCard.svelte';
   import { Button, MoneyAmount, Progress, SegmentedControl } from '#lib/components/ui';
   import type { StatsPeriod } from '#lib/server/queries/stats';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -201,6 +203,11 @@
       </div>
     </section>
   {/if}
+
+  <div class="extras-grid">
+    <MonthlyRecapCard recap={data.recap} />
+    <NoSpendStreakCard enabled={data.showNoSpendStreaks} streak={data.streak} />
+  </div>
 </div>
 
 <style>
@@ -208,6 +215,18 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
+  }
+
+  .extras-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  @media (max-width: 760px) {
+    .extras-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   .limits-card {

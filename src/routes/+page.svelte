@@ -5,6 +5,7 @@
   import ForecastChart from '#lib/components/features/ForecastChart.svelte';
   import RollingSafeToSpend from '#lib/components/features/RollingSafeToSpend.svelte';
   import SafeToSpendModal from '#lib/components/features/SafeToSpendModal.svelte';
+  import WeeklyCheckinModal from '#lib/components/features/WeeklyCheckinModal.svelte';
   import { Button, MoneyAmount, Progress, Switch, TickBar, showToast } from '#lib/components/ui';
   import { formatShortDate, parseIsoDate } from '#lib/domain/dates';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -18,6 +19,7 @@
   let { data }: Props = $props();
 
   let breakdownOpen = $state(false);
+  let checkinOpen = $state(false);
   let remindBeforeBills = $derived(data.remindBeforeBills);
   let dismissingLowPoint = $state(false);
   let forecastSectionEl = $state<HTMLElement | null>(null);
@@ -289,6 +291,22 @@
         </div>
       </section>
 
+      {#if data.weeklyCheckin.due}
+        <section class="peel-card checkin-home-card" aria-labelledby="home-checkin-heading">
+          <div class="card-head">
+            <div>
+              <h2 id="home-checkin-heading">Weekly check-in</h2>
+              <p class="muted" style="font-size: 0.875rem; margin-top: 2px;">
+                Review unpaid bills, balances, and the week ahead.
+              </p>
+            </div>
+            <Button type="button" variant="primary" size="sm" onclick={() => (checkinOpen = true)}>
+              Start
+            </Button>
+          </div>
+        </section>
+      {/if}
+
       {#if data.activeLimitAlerts.length > 0}
         <section class="peel-card limits-home-card" aria-labelledby="home-limits-heading">
           <div class="card-head">
@@ -445,6 +463,7 @@
 </div>
 
 <SafeToSpendModal bind:open={breakdownOpen} breakdown={data.safeToSpend} />
+<WeeklyCheckinModal bind:open={checkinOpen} checkin={data.weeklyCheckin} today={data.today} />
 
 <style>
   .home {

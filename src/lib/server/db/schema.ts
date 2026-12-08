@@ -86,6 +86,15 @@ export const userSettings = sqliteTable('user_settings', {
   // Batch 2 planning
   comfortCents: integer('comfort_cents').notNull().default(5000),
   lowPointDismissedKey: text('low_point_dismissed_key'),
+  // Batch 5 check-ins & fun (all optional features default OFF)
+  weeklyCheckinEnabled: integer('weekly_checkin_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  weeklyCheckinDay: integer('weekly_checkin_day').notNull().default(0),
+  lastCheckinWeekKey: text('last_checkin_week_key'),
+  showNoSpendStreaks: integer('show_no_spend_streaks', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   updatedAt: integer('updated_at').notNull()
 });
 

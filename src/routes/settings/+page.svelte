@@ -82,6 +82,29 @@
   let restoreError = $state<string | null>(null);
   let restoring = $state(false);
   let restoreIsEncrypted = $state(false);
+  let weeklyCheckinEnabled = $derived(data.extras.weeklyCheckinEnabled);
+  let showNoSpendStreaks = $derived(data.extras.showNoSpendStreaks);
+  let savingExtras = $state(false);
+
+  async function saveExtrasToggle(patch: {
+    weeklyCheckinEnabled?: boolean;
+    showNoSpendStreaks?: boolean;
+  }) {
+    savingExtras = true;
+    try {
+      const res = await fetch('/api/check-in', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'settings', ...patch })
+      });
+      if (res.ok) {
+        await invalidateAll();
+        showToast('Preference updated');
+      }
+    } finally {
+      savingExtras = false;
+    }
+  }
   let restorePassphrase = $state('');
   let backupFileInput = $state<HTMLInputElement | null>(null);
 
@@ -882,6 +905,34 @@
       passkeys={data.security.passkeys}
       secretsKeyConfigured={data.autoBackup.secretsKeyConfigured}
     />
+
+    <!-- Optional check-ins & fun -->
+    <section class="peel-card settings-card" aria-labelledby="extras-heading">
+      <h2 id="extras-heading">Check-ins &amp; fun</h2>
+      <p class="muted" style="font-size: 0.875rem;">
+        Optional extras — all start off so Home stays calm.
+      </p>
+      <div class="card-form">
+        <Switch
+          id="settings-weekly-checkin"
+          name="weeklyCheckinEnabled"
+          label="Weekly check-in"
+          description="Show a skippable 3-step review once a week (unpaid bills, balances, week ahead)."
+          checked={weeklyCheckinEnabled}
+          disabled={savingExtras}
+          onchange={(v) => void saveExtrasToggle({ weeklyCheckinEnabled: v })}
+        />
+        <Switch
+          id="settings-no-spend-streaks"
+          name="showNoSpendStreaks"
+          label="Show no-spend streaks"
+          description="Track quiet no-spend days in Stats. Bills and transfers never interrupt a streak."
+          checked={showNoSpendStreaks}
+          disabled={savingExtras}
+          onchange={(v) => void saveExtrasToggle({ showNoSpendStreaks: v })}
+        />
+      </div>
+    </section>
 
     <!-- Account -->
     <section class="peel-card settings-card settings-card--wide" aria-labelledby="account-heading">

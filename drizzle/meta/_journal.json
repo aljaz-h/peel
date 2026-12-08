@@ -50,6 +50,13 @@
       "when": 1796768765563,
       "tag": "0006_stale_lila_cheney",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796769688654,
+      "tag": "0007_petite_hellcat",
+      "breakpoints": true
     }
   ]
 }

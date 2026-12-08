@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { addDays, diffDays, todayInTimezone } from '#lib/domain/dates';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { userSettings } from '#lib/server/db/schema';
+import { getWeeklyCheckinData } from '#lib/server/queries/checkins';
 import { getOwnerFinancialOverview } from '#lib/server/queries/forecast';
 import { getCategoryLimitsForMonth } from '#lib/server/queries/planning';
 import { listEnrichedRecurringRules, listOccurrencesInRange } from '#lib/server/queries/recurring';
@@ -78,6 +79,8 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     (l) => l.status !== 'quiet'
   );
 
+  const weeklyCheckin = getWeeklyCheckinData(handle, ownerId, today, accounts);
+
   return {
     today,
     currentMonth,
@@ -87,6 +90,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     forecast: overview.forecast,
     lowPoint: overview.lowPoint,
     activeLimitAlerts,
+    weeklyCheckin,
     topGoals: overview.goals.slice(0, 3),
     comingUp,
     remindBeforeBills: settingsRow?.notifyBillReminders ?? true

@@ -39,7 +39,11 @@ const BackupSettingsSchema = z.object({
   autoBackupEnabled: z.boolean().optional(),
   autoBackupRetention: z.number().int().min(1).max(365).optional(),
   comfortCents: z.number().int().min(0).optional(),
-  lowPointDismissedKey: z.string().nullable().optional()
+  lowPointDismissedKey: z.string().nullable().optional(),
+  weeklyCheckinEnabled: z.boolean().optional(),
+  weeklyCheckinDay: z.number().int().min(0).max(6).optional(),
+  lastCheckinWeekKey: z.string().nullable().optional(),
+  showNoSpendStreaks: z.boolean().optional()
 });
 
 const BackupAccountSchema = z.object({
@@ -510,7 +514,11 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       autoBackupEnabled: settingsRow?.autoBackupEnabled ?? false,
       autoBackupRetention: settingsRow?.autoBackupRetention ?? 14,
       comfortCents: settingsRow?.comfortCents ?? 5000,
-      lowPointDismissedKey: settingsRow?.lowPointDismissedKey ?? null
+      lowPointDismissedKey: settingsRow?.lowPointDismissedKey ?? null,
+      weeklyCheckinEnabled: settingsRow?.weeklyCheckinEnabled ?? false,
+      weeklyCheckinDay: settingsRow?.weeklyCheckinDay ?? 0,
+      lastCheckinWeekKey: settingsRow?.lastCheckinWeekKey ?? null,
+      showNoSpendStreaks: settingsRow?.showNoSpendStreaks ?? false
     },
     accounts: ownerAccounts,
     categories: ownerCategories,
@@ -690,6 +698,18 @@ export function restoreOwnerBackup(
           : {}),
         ...(parsed.settings.lowPointDismissedKey !== undefined
           ? { lowPointDismissedKey: parsed.settings.lowPointDismissedKey }
+          : {}),
+        ...(parsed.settings.weeklyCheckinEnabled !== undefined
+          ? { weeklyCheckinEnabled: parsed.settings.weeklyCheckinEnabled }
+          : {}),
+        ...(parsed.settings.weeklyCheckinDay !== undefined
+          ? { weeklyCheckinDay: parsed.settings.weeklyCheckinDay }
+          : {}),
+        ...(parsed.settings.lastCheckinWeekKey !== undefined
+          ? { lastCheckinWeekKey: parsed.settings.lastCheckinWeekKey }
+          : {}),
+        ...(parsed.settings.showNoSpendStreaks !== undefined
+          ? { showNoSpendStreaks: parsed.settings.showNoSpendStreaks }
           : {}),
         updatedAt: Date.now()
       })
