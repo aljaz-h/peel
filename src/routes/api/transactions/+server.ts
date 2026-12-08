@@ -1,0 +1,90 @@
+import { json } from '@sveltejs/kit';
+import { z } from 'zod';
+import { isValidIsoDate } from '#lib/domain/dates';
+import { getDbHandle } from '#lib/server/db';
+import {
+  createTransaction,
+  getQuickEntrySuggestions,
+  listTransactionsPage
+} from '#lib/server/queries/transactions';
+import type { RequestHandler } from './$types';
+
+const CreateTxSchema = z.object({
+  type: z.enum(['expense', 'income', 'transfer']),
+  amountCents: z.number().int().positive(),
+  date: z.string().refine(isValidIsoDate, 'Invalid date'),
+  description: z.string().trim().min(1, 'Enter a description.').max(200),
+  categoryId: z.string().nullable().optional(),
+  accountId: z.string().min(1, 'Select an account.'),
+  toAccountId: z.string().nullable().optional(),
+  notes: z.string().max(500).nullable().optional(),
+  clientId: z.string().max(128).nullable().optional()
+});
+
+export const GET: RequestHandler = ({ locals, url }) => {
+  const ownerId = locals.user!.id;
+  const handle = getDbHandle();
+
+  if (url.searchParams.get('mode') === 'suggestions') {
+    const suggestions = getQuickEntrySuggestions(handle, ownerId, 40);
+    return json({ suggestions });
+  }
+
+  const typeParam = url.searchParams.get('type') ?? 'all';
+  const type =
+    typeParam === 'income' || typeParam === 'expense' || typeParam === 'transfer'
+      ? typeParam
+      : 'all';
+
+  const cursorDate = url.searchParams.get('cursorDate');
+  const cursorId = url.searchParams.get('cursorId');
+  const cursor = cursorDate && cursorId ? { date: cursorDate, id: cursorId } : null;
+
+  const limitRaw = Number.parseInt(url.searchParams.get('limit') ?? '50', 10);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, limitRaw)) : 50;
+
+  const page = listTransactionsPage(handle, ownerId, {
+    type,
+    categoryId: url.searchParams.get('categoryId') || null,
+    accountId: url.searchParams.get('accountId') || null,
+    month: url.searchParams.get('month') || null,
+    q: url.searchParams.get('q') || null,
+    cursor,
+    limit
+  });
+
+  return json(page);
+};
+
+export const POST: RequestHandler = async ({ locals, request }) => {
+  const ownerId = locals.user!.id;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON body.' }, { status: 400 });
+  }
+
+  const parsed = CreateTxSchema.safeParse(body);
+  if (!parsed.success) {
+    return json(
+      { error: parsed.error.issues[0]?.message ?? 'Invalid transaction data.' },
+      { status: 400 }
+    );
+  }
+
+  const handle = getDbHandle();
+  try {
+    const result = createTransaction(handle, ownerId, parsed.data);
+    return json({ ok: true, id: result.id, deduplicated: result.deduplicated }, { status: 201 });
+  } catch (err) {
+    const code = err instanceof Error ? err.message : 'ERROR';
+    if (code === 'ACCOUNT_NOT_FOUND' || code === 'CATEGORY_NOT_FOUND') {
+      return json({ error: 'Selected account or category was not found.' }, { status: 400 });
+    }
+    if (code === 'INVALID_TRANSFER_ACCOUNT') {
+      return json({ error: 'Pick two different accounts for a transfer.' }, { status: 400 });
+    }
+    return json({ error: 'Could not save transaction.' }, { status: 500 });
+  }
+};

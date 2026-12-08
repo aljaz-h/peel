@@ -1,0 +1,626 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { isValidIsoDate } from '#lib/domain/dates';
+import { assertIntegerCents } from '#lib/domain/money';
+import type { HistorySuggestion } from '#lib/domain/quick-entry';
+import type { DatabaseHandle } from '../db';
+import { accounts, categories, transactions } from '../db/schema';
+import { getSpendableBalanceCents } from './accounts';
+
+export type TransactionType = 'expense' | 'income' | 'transfer';
+
+export interface TransactionCursor {
+  date: string;
+  id: string;
+}
+
+export interface TransactionFilter {
+  type?: 'all' | 'income' | 'expense' | 'transfer';
+  categoryId?: string | null;
+  accountId?: string | null;
+  month?: string | null; // YYYY-MM or 'all'
+  q?: string | null;
+  cursor?: TransactionCursor | null;
+  limit?: number;
+}
+
+export interface TransactionRow {
+  id: string;
+  type: TransactionType;
+  signedAmountCents: number;
+  transferGroupId: string | null;
+  date: string;
+  description: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryKind: 'expense' | 'income' | null;
+  accountId: string;
+  accountName: string;
+  notes: string | null;
+  createdAt: number;
+}
+
+export interface TransactionsPage {
+  items: TransactionRow[];
+  nextCursor: TransactionCursor | null;
+  hasMore: boolean;
+}
+
+/**
+ * Safely builds an FTS5 prefix-match query from arbitrary user text.
+ * Strips FTS5 syntax characters so malformed queries never throw.
+ */
+export function buildSafeFtsQuery(raw: string): string | null {
+  const tokens = raw
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((t) => t.length > 0)
+    .slice(0, 8);
+
+  if (tokens.length === 0) return null;
+  return tokens.map((t) => `"${t}"*`).join(' ');
+}
+
+export function listTransactionsPage(
+  handle: DatabaseHandle,
+  ownerId: string,
+  filter: TransactionFilter = {}
+): TransactionsPage {
+  const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
+  const ftsQuery = filter.q ? buildSafeFtsQuery(filter.q) : null;
+
+  const where: string[] = ['t.owner_id = ?', 't.deleted_at IS NULL'];
+  const params: Array<string | number> = [ownerId];
+
+  let fromSql = `FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN categories c ON c.id = t.category_id`;
+
+  if (ftsQuery) {
+    fromSql = `FROM transactions_fts f
+      JOIN transactions t ON t.id = f.tx_id
+      JOIN accounts a ON a.id = t.account_id
+      LEFT JOIN categories c ON c.id = t.category_id`;
+    where.unshift('transactions_fts MATCH ?');
+    params.unshift(ftsQuery);
+  }
+
+  if (filter.type && filter.type !== 'all') {
+    where.push('t.type = ?');
+    params.push(filter.type);
+  }
+
+  if (filter.categoryId) {
+    where.push('t.category_id = ?');
+    params.push(filter.categoryId);
+  }
+
+  if (filter.accountId) {
+    where.push('t.account_id = ?');
+    params.push(filter.accountId);
+  }
+
+  if (filter.month && /^\d{4}-\d{2}$/.test(filter.month)) {
+    where.push('t.date >= ? AND t.date <= ?');
+    params.push(`${filter.month}-01`, `${filter.month}-31`);
+  }
+
+  if (filter.cursor && isValidIsoDate(filter.cursor.date)) {
+    where.push('(t.date < ? OR (t.date = ? AND t.id < ?))');
+    params.push(filter.cursor.date, filter.cursor.date, filter.cursor.id);
+  }
+
+  const sqlText = `
+    SELECT
+      t.id,
+      t.type,
+      t.signed_amount_cents AS signedAmountCents,
+      t.transfer_group_id AS transferGroupId,
+      t.date,
+      t.description,
+      t.category_id AS categoryId,
+      c.name AS categoryName,
+      c.kind AS categoryKind,
+      t.account_id AS accountId,
+      a.name AS accountName,
+      t.notes,
+      t.created_at AS createdAt
+    ${fromSql}
+    WHERE ${where.join(' AND ')}
+    ORDER BY t.date DESC, t.id DESC
+    LIMIT ?
+  `;
+
+  params.push(limit + 1);
+
+  const rows = handle.sqlite.prepare(sqlText).all(...params) as TransactionRow[];
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? { date: last.date, id: last.id } : null;
+
+  return { items, nextCursor, hasMore };
+}
+
+export interface MonthSummary {
+  inThisMonthCents: number;
+  incomeCount: number;
+  spentCents: number;
+  spentCategoryCount: number;
+  spendableBalanceCents: number;
+}
+
+export function getMonthSummary(
+  handle: DatabaseHandle,
+  ownerId: string,
+  monthYyyyMm: string | null
+): MonthSummary {
+  const hasMonth = Boolean(monthYyyyMm && /^\d{4}-\d{2}$/.test(monthYyyyMm));
+  const dateFilter = hasMonth ? 'AND date >= ? AND date <= ?' : '';
+  const params: Array<string> = hasMonth
+    ? [ownerId, `${monthYyyyMm}-01`, `${monthYyyyMm}-31`]
+    : [ownerId];
+
+  const row = handle.sqlite
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'income' THEN signed_amount_cents ELSE 0 END), 0) AS inThisMonthCents,
+         COALESCE(SUM(CASE WHEN type = 'income' THEN 1 ELSE 0 END), 0) AS incomeCount,
+         COALESCE(SUM(CASE WHEN type = 'expense' THEN -signed_amount_cents ELSE 0 END), 0) AS spentCents,
+         COUNT(DISTINCT CASE WHEN type = 'expense' THEN category_id ELSE NULL END) AS spentCategoryCount
+       FROM transactions
+       WHERE owner_id = ? AND deleted_at IS NULL ${dateFilter}`
+    )
+    .get(...params) as {
+    inThisMonthCents: number;
+    incomeCount: number;
+    spentCents: number;
+    spentCategoryCount: number;
+  };
+
+  return {
+    inThisMonthCents: row?.inThisMonthCents ?? 0,
+    incomeCount: row?.incomeCount ?? 0,
+    spentCents: row?.spentCents ?? 0,
+    spentCategoryCount: row?.spentCategoryCount ?? 0,
+    spendableBalanceCents: getSpendableBalanceCents(handle, ownerId)
+  };
+}
+
+/**
+ * O(log N) month list using B-tree edge seeks on idx_tx_owner_date_id.
+ */
+export function listAvailableMonths(
+  handle: DatabaseHandle,
+  ownerId: string,
+  currentMonthYyyyMm: string
+): string[] {
+  const bounds = handle.sqlite
+    .prepare(
+      `SELECT MIN(date) AS minDate, MAX(date) AS maxDate
+       FROM transactions
+       WHERE owner_id = ? AND deleted_at IS NULL`
+    )
+    .get(ownerId) as { minDate: string | null; maxDate: string | null } | undefined;
+
+  const minYm = bounds?.minDate ? bounds.minDate.slice(0, 7) : currentMonthYyyyMm;
+  const maxYm =
+    bounds?.maxDate && bounds.maxDate.slice(0, 7) > currentMonthYyyyMm
+      ? bounds.maxDate.slice(0, 7)
+      : currentMonthYyyyMm;
+
+  const months: string[] = [];
+  let [y, m] = maxYm.split('-').map((n) => Number.parseInt(n, 10)) as [number, number];
+  const [minY, minM] = minYm.split('-').map((n) => Number.parseInt(n, 10)) as [number, number];
+
+  // Cap dropdown at 36 most recent months (All time covers older history)
+  while (months.length < 36 && (y > minY || (y === minY && m >= minM))) {
+    months.push(`${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`);
+    m -= 1;
+    if (m === 0) {
+      m = 12;
+      y -= 1;
+    }
+  }
+
+  if (!months.includes(currentMonthYyyyMm)) {
+    months.unshift(currentMonthYyyyMm);
+  }
+  return months;
+}
+
+/**
+ * Bounded scan of the 500 most recent entries for fast quick-add history suggestions.
+ */
+export function getQuickEntrySuggestions(
+  handle: DatabaseHandle,
+  ownerId: string,
+  limit = 40
+): HistorySuggestion[] {
+  const rows = handle.sqlite
+    .prepare(
+      `SELECT
+         description,
+         category_id AS categoryId,
+         account_id AS accountId,
+         ABS(signed_amount_cents) AS lastAmountCents,
+         type
+       FROM transactions
+       WHERE owner_id = ?
+         AND deleted_at IS NULL
+         AND type IN ('expense', 'income')
+       ORDER BY date DESC, id DESC
+       LIMIT 500`
+    )
+    .all(ownerId) as Array<{
+    description: string;
+    categoryId: string | null;
+    accountId: string;
+    lastAmountCents: number;
+    type: 'expense' | 'income';
+  }>;
+
+  const grouped = new Map<string, HistorySuggestion>();
+  for (const r of rows) {
+    const key = r.description.trim().toLowerCase();
+    if (!key) continue;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      grouped.set(key, {
+        description: r.description,
+        categoryId: r.categoryId,
+        accountId: r.accountId,
+        lastAmountCents: r.lastAmountCents,
+        type: r.type,
+        count: 1
+      });
+    }
+  }
+
+  return Array.from(grouped.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+export interface CreateTransactionInput {
+  type: TransactionType;
+  amountCents: number; // positive integer cents
+  date: string;
+  description: string;
+  categoryId?: string | null;
+  accountId: string;
+  toAccountId?: string | null;
+  notes?: string | null;
+  clientId?: string | null;
+}
+
+export function createTransaction(
+  handle: DatabaseHandle,
+  ownerId: string,
+  input: CreateTransactionInput
+): { id: string; deduplicated: boolean } {
+  assertIntegerCents(input.amountCents, 'amountCents');
+  if (input.amountCents <= 0) {
+    throw new RangeError('amountCents must be positive');
+  }
+  if (!isValidIsoDate(input.date)) {
+    throw new RangeError('Invalid date');
+  }
+
+  // Idempotent retry via clientId
+  if (input.clientId) {
+    const existing = handle.db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(and(eq(transactions.ownerId, ownerId), eq(transactions.clientId, input.clientId)))
+      .get();
+    if (existing) {
+      return { id: existing.id, deduplicated: true };
+    }
+  }
+
+  // Verify account ownership
+  const srcAccount = handle.db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.id, input.accountId), eq(accounts.ownerId, ownerId)))
+    .get();
+  if (!srcAccount) {
+    throw new Error('ACCOUNT_NOT_FOUND');
+  }
+
+  if (input.type === 'transfer') {
+    if (!input.toAccountId || input.toAccountId === input.accountId) {
+      throw new Error('INVALID_TRANSFER_ACCOUNT');
+    }
+    const dstAccount = handle.db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, input.toAccountId), eq(accounts.ownerId, ownerId)))
+      .get();
+    if (!dstAccount) {
+      throw new Error('ACCOUNT_NOT_FOUND');
+    }
+
+    const now = Date.now();
+    const outId = randomUUID();
+    const inId = randomUUID();
+    const groupId = randomUUID();
+    const desc = input.description.trim() || 'Transfer';
+
+    const insertTransfer = handle.sqlite.transaction(() => {
+      handle.db
+        .insert(transactions)
+        .values([
+          {
+            id: outId,
+            ownerId,
+            clientId: input.clientId ?? null,
+            type: 'transfer',
+            signedAmountCents: -input.amountCents,
+            transferGroupId: groupId,
+            date: input.date,
+            description: desc,
+            categoryId: null,
+            accountId: input.accountId,
+            notes: input.notes?.trim() || null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: inId,
+            ownerId,
+            clientId: null,
+            type: 'transfer',
+            signedAmountCents: input.amountCents,
+            transferGroupId: groupId,
+            date: input.date,
+            description: desc,
+            categoryId: null,
+            accountId: input.toAccountId!,
+            notes: input.notes?.trim() || null,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+        .run();
+    });
+    insertTransfer();
+    return { id: outId, deduplicated: false };
+  }
+
+  let validCategoryId: string | null = null;
+  if (input.categoryId) {
+    const cat = handle.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.id, input.categoryId), eq(categories.ownerId, ownerId)))
+      .get();
+    if (!cat) {
+      throw new Error('CATEGORY_NOT_FOUND');
+    }
+    validCategoryId = cat.id;
+  }
+
+  const now = Date.now();
+  const id = randomUUID();
+  const signedAmountCents = input.type === 'expense' ? -input.amountCents : input.amountCents;
+
+  handle.db
+    .insert(transactions)
+    .values({
+      id,
+      ownerId,
+      clientId: input.clientId ?? null,
+      type: input.type,
+      signedAmountCents,
+      transferGroupId: null,
+      date: input.date,
+      description: input.description.trim(),
+      categoryId: validCategoryId,
+      accountId: input.accountId,
+      notes: input.notes?.trim() || null,
+      createdAt: now,
+      updatedAt: now
+    })
+    .run();
+
+  return { id, deduplicated: false };
+}
+
+export function updateTransaction(
+  handle: DatabaseHandle,
+  ownerId: string,
+  txId: string,
+  input: {
+    type: 'expense' | 'income';
+    amountCents: number;
+    date: string;
+    description: string;
+    categoryId: string | null;
+    accountId: string;
+    notes?: string | null;
+  }
+): boolean {
+  assertIntegerCents(input.amountCents, 'amountCents');
+  if (input.amountCents <= 0 || !isValidIsoDate(input.date)) {
+    throw new RangeError('Invalid transaction update payload');
+  }
+
+  const srcAccount = handle.db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.id, input.accountId), eq(accounts.ownerId, ownerId)))
+    .get();
+  if (!srcAccount) throw new Error('ACCOUNT_NOT_FOUND');
+
+  if (input.categoryId) {
+    const cat = handle.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.id, input.categoryId), eq(categories.ownerId, ownerId)))
+      .get();
+    if (!cat) throw new Error('CATEGORY_NOT_FOUND');
+  }
+
+  const signedAmountCents = input.type === 'expense' ? -input.amountCents : input.amountCents;
+  const res = handle.db
+    .update(transactions)
+    .set({
+      type: input.type,
+      signedAmountCents,
+      date: input.date,
+      description: input.description.trim(),
+      categoryId: input.categoryId,
+      accountId: input.accountId,
+      notes: input.notes?.trim() || null,
+      updatedAt: Date.now()
+    })
+    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+    .run();
+
+  return res.changes > 0;
+}
+
+export function softDeleteTransaction(
+  handle: DatabaseHandle,
+  ownerId: string,
+  txId: string
+): boolean {
+  const row = handle.db
+    .select({ id: transactions.id, transferGroupId: transactions.transferGroupId })
+    .from(transactions)
+    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+    .get();
+
+  if (!row) return false;
+  const now = Date.now();
+
+  if (row.transferGroupId) {
+    handle.db
+      .update(transactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(transactions.ownerId, ownerId),
+          eq(transactions.transferGroupId, row.transferGroupId)
+        )
+      )
+      .run();
+  } else {
+    handle.db
+      .update(transactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+      .run();
+  }
+  return true;
+}
+
+export function restoreTransaction(
+  handle: DatabaseHandle,
+  ownerId: string,
+  txId: string
+): boolean {
+  const row = handle.db
+    .select({ id: transactions.id, transferGroupId: transactions.transferGroupId })
+    .from(transactions)
+    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+    .get();
+
+  if (!row) return false;
+  const now = Date.now();
+
+  if (row.transferGroupId) {
+    handle.db
+      .update(transactions)
+      .set({ deletedAt: null, updatedAt: now })
+      .where(
+        and(
+          eq(transactions.ownerId, ownerId),
+          eq(transactions.transferGroupId, row.transferGroupId)
+        )
+      )
+      .run();
+  } else {
+    handle.db
+      .update(transactions)
+      .set({ deletedAt: null, updatedAt: now })
+      .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+      .run();
+  }
+  return true;
+}
+
+export interface TrashRow extends TransactionRow {
+  deletedAt: number;
+}
+
+export function listTrash(handle: DatabaseHandle, ownerId: string, limit = 100): TrashRow[] {
+  return handle.sqlite
+    .prepare(
+      `SELECT
+         t.id,
+         t.type,
+         t.signed_amount_cents AS signedAmountCents,
+         t.transfer_group_id AS transferGroupId,
+         t.date,
+         t.description,
+         t.category_id AS categoryId,
+         c.name AS categoryName,
+         c.kind AS categoryKind,
+         t.account_id AS accountId,
+         a.name AS accountName,
+         t.notes,
+         t.created_at AS createdAt,
+         t.deleted_at AS deletedAt
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       LEFT JOIN categories c ON c.id = t.category_id
+       WHERE t.owner_id = ? AND t.deleted_at IS NOT NULL
+       ORDER BY t.deleted_at DESC, t.id DESC
+       LIMIT ?`
+    )
+    .all(ownerId, limit) as TrashRow[];
+}
+
+export function permanentlyDeleteTransaction(
+  handle: DatabaseHandle,
+  ownerId: string,
+  txId: string
+): boolean {
+  const row = handle.db
+    .select({ id: transactions.id, transferGroupId: transactions.transferGroupId })
+    .from(transactions)
+    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+    .get();
+
+  if (!row) return false;
+  if (row.transferGroupId) {
+    handle.db
+      .delete(transactions)
+      .where(
+        and(
+          eq(transactions.ownerId, ownerId),
+          eq(transactions.transferGroupId, row.transferGroupId)
+        )
+      )
+      .run();
+  } else {
+    handle.db
+      .delete(transactions)
+      .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+      .run();
+  }
+  return true;
+}
+
+export function emptyTrash(handle: DatabaseHandle, ownerId: string): number {
+  const res = handle.sqlite
+    .prepare(`DELETE FROM transactions WHERE owner_id = ? AND deleted_at IS NOT NULL`)
+    .run(ownerId);
+  return res.changes;
+}
