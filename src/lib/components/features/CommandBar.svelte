@@ -131,8 +131,8 @@
         const params = new URLSearchParams({ mode: 'autocat', name: desc, type: txType });
         const res = await fetch(`/api/transactions?${params.toString()}`);
         if (!res.ok || seq !== autoCatSeq) return;
-        const data = (await res.json()) as { categoryId: string | null };
-        autoCategoryId = data.categoryId;
+        const data = (await res.json()) as { match: { categoryId: string | null } | null };
+        autoCategoryId = data.match?.categoryId ?? null;
       } catch {
         // Offline: keep default category
       }
@@ -331,15 +331,16 @@
         Type an expense like 12 lunch, pay a bill, run a favorite, search Money, or jump to any page.
       </Dialog.Description>
 
+      <label for="peel-cmd-input" class="cmd-label">Type anything</label>
       <div class="cmd-input-row">
         <MagnifyingGlass size={20} weight="bold" class="cmd-input-icon" aria-hidden="true" />
         <input
+          id="peel-cmd-input"
           bind:this={inputEl}
           type="text"
           class="cmd-input"
           bind:value={query}
-          placeholder="Type 12 lunch, pay gym, balance check, or a page…"
-          aria-label="Command input"
+          placeholder="add, pay, find…"
           role="combobox"
           aria-expanded="true"
           aria-controls="peel-cmd-list"
@@ -382,7 +383,7 @@
 
       <div class="cmd-footer">
         <span>↑↓ to choose · Enter to confirm</span>
-        <span>Money actions show full preview and Undo</span>
+        <span class="cmd-footer__extra">Money actions show a preview and Undo</span>
       </div>
     </Dialog.Content>
   </Dialog.Portal>
@@ -413,6 +414,18 @@
     border-radius: var(--radius-card);
     padding: 18px;
     gap: 12px;
+  }
+
+  .cmd-label {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    margin-bottom: -6px;
+  }
+
+  @media (max-width: 560px) {
+    .cmd-footer__extra {
+      display: none;
+    }
   }
 
   .cmd-input-row {

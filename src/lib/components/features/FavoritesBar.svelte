@@ -387,6 +387,20 @@
     min-height: 40px;
     padding: 0 14px;
     font-size: 0.875rem;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 560px) {
+    .fav-bar--compact {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: thin;
+    }
+
+    .fav-bar--compact > * {
+      flex-shrink: 0;
+    }
   }
 
   .fav-form {

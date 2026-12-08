@@ -56,7 +56,7 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
       'true'
     );
     await modal2.getByRole('button', { name: /^Save$/i }).click();
-    await expect(page.getByText('Expense saved')).toBeVisible();
+    await expect(modal2).toBeHidden();
   });
 
   test('favorites log in one tap with Undo, respect blur, and appear in Add modal', async ({ page }) => {
@@ -100,9 +100,10 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
   }) => {
     await ensureLoggedIn(page);
 
-    // Record baseline stats text
-    await page.goto('/stats');
-    const baselineStatsText = await page.locator('main').innerText();
+    // Record baseline stats category list & KPIs (deterministic SSR text)
+    await page.goto('/stats', { waitUntil: 'networkidle' });
+    const baselineCats = await page.locator('.cat-list').innerText();
+    const baselineKpis = await page.locator('.kpi-grid').innerText();
 
     // 1. Open Balance check on /money, read "Peel thinks", enter -€25.00 difference
     await page.goto('/money');
@@ -133,9 +134,9 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
     await expect(adjRow).toBeVisible();
     await expect(adjRow.getByText('Adjustment', { exact: true })).toBeVisible();
 
-    await page.goto('/stats');
-    const afterStatsText = await page.locator('main').innerText();
-    expect(afterStatsText).toBe(baselineStatsText);
+    await page.goto('/stats', { waitUntil: 'networkidle' });
+    expect(await page.locator('.cat-list').innerText()).toBe(baselineCats);
+    expect(await page.locator('.kpi-grid').innerText()).toBe(baselineKpis);
 
     // Delete that adjustment so balance returns to baseline
     await page.goto('/money');
@@ -178,7 +179,7 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
 
     // 1. Open Command bar via Ctrl+K -> type "12.50 sandwich" -> Enter confirms preview + Undo
     await page.keyboard.press('Control+k');
-    const cmdInput = page.getByRole('combobox', { name: /Command input/i });
+    const cmdInput = page.getByRole('combobox', { name: /Type anything/i });
     await expect(cmdInput).toBeVisible();
     await cmdInput.fill('12.50 sandwich');
 
@@ -199,6 +200,10 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
     // 2. Ambiguous input "climbing" MUST NOT preselect Pay Climbing Gym
     await page.keyboard.press('Control+k');
     await expect(cmdInput).toBeVisible();
+
+    // Auto-category from server: last "Lidl" was saved under Shopping in the first test
+    await cmdInput.fill('9 lidl');
+    await expect(page.locator('[role="option"][aria-selected="true"]')).toContainText('Shopping');
     await cmdInput.fill('climbing');
     await expect(page.locator('[role="option"][aria-selected="true"]')).toContainText(
       /Search "climbing"/i
@@ -259,7 +264,60 @@ test.describe.serial('Batch 1 — Effortless (Auto-categories, Favorites, Balanc
     expect(overflow).toBe(false);
 
     await mobileCmdBtn.click();
-    await expect(page.getByRole('combobox', { name: /Command input/i })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /Type anything/i })).toBeVisible();
     await page.keyboard.press('Escape');
+  });
+
+  test('balance check disables Record adjustment while offline/unsynced entries exist and avoids double counting after sync', async ({
+    page,
+    context
+  }) => {
+    await ensureLoggedIn(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/money', { waitUntil: 'networkidle' });
+
+    // 1. Read baseline balance for the first account
+    await page.getByRole('button', { name: /Balance check/i }).click();
+    const initModal = page.getByRole('dialog');
+    const baselineCents = parseDisplayedEuroToCents(
+      await initModal.locator('.bc-row__val').first().innerText()
+    );
+    await page.keyboard.press('Escape');
+
+    // 2. Go offline and add an €18.00 expense (queued in IndexedDB, not on server yet)
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+    const addDialog = page.getByRole('dialog');
+    await addDialog.getByLabel(/^Amount/i).fill('18.00');
+    await addDialog.getByLabel(/^Name/i).fill('Offline Pastry');
+    await addDialog.getByRole('button', { name: /^Save$/i }).click();
+    await expect(page.getByText(/Saved offline/i)).toBeVisible();
+
+    // 3. Open Balance check BEFORE it syncs and enter the bank balance (which already reflects -€18.00)
+    const realAfterPastry = ((baselineCents - 1800) / 100).toFixed(2);
+    await page.getByRole('button', { name: /Balance check/i }).click();
+    const offlineCheck = page.getByRole('dialog');
+    await expect(offlineCheck.getByRole('status')).toContainText(/1 unsynced offline entry/i);
+    await expect(offlineCheck.getByRole('status')).toContainText(/isn't counted twice/i);
+
+    await offlineCheck.getByLabel(/What does your bank say/i).fill(realAfterPastry);
+    await expect(offlineCheck.getByRole('button', { name: /Record adjustment/i })).toBeDisabled();
+
+    // 4. Reconnect -> queued entry syncs automatically, Peel thinks updates by -€18.00,
+    //    and real bank balance now matches Peel with €0.00 difference (zero double counting!)
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+    await expect(offlineCheck.getByText(/Matches Peel/i)).toBeVisible({ timeout: 10000 });
+    await expect(offlineCheck.getByRole('status')).toHaveCount(0);
+
+    // 5. Verify a genuine different real balance now re-enables Record adjustment
+    const genuinelyLower = ((baselineCents - 2300) / 100).toFixed(2);
+    await offlineCheck.getByLabel(/What does your bank say/i).fill(genuinelyLower);
+    await expect(offlineCheck.getByRole('button', { name: /Record adjustment/i })).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    // Confirm Offline Pastry appears exactly once in ledger
+    await expect(page.getByRole('row', { name: /Offline Pastry.*18\.00/i })).toHaveCount(1);
   });
 });

@@ -182,9 +182,10 @@
         });
         const res = await fetch(`/api/transactions?${params.toString()}`);
         if (!res.ok || seq !== autoCatRequestSeq || manualCategoryPicked) return;
-        const body = (await res.json()) as { categoryId: string | null };
-        if (body.categoryId && eligibleIds.has(body.categoryId)) {
-          categoryId = body.categoryId;
+        const body = (await res.json()) as { match: { categoryId: string | null } | null };
+        const serverCatId = body.match?.categoryId ?? null;
+        if (serverCatId && eligibleIds.has(serverCatId)) {
+          categoryId = serverCatId;
           autoPickedCategory = true;
         } else if (!localMatch) {
           autoPickedCategory = false;

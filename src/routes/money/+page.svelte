@@ -617,6 +617,17 @@
   }
 
   @media (max-width: 560px) {
+    .page-head__actions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .page-head__actions > :global(.peel-btn--primary) {
+      order: -1;
+      grid-column: 1 / -1;
+    }
+
     .filters {
       grid-template-columns: 1fr;
     }

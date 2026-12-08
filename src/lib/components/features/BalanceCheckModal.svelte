@@ -1,9 +1,14 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
+  import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
   import { Button, Field, Modal, MoneyAmount, Select, showToast, showUndoToast } from '#lib/components/ui';
   import { computeBalanceCheck } from '#lib/domain/balance-check';
   import { parseMoneyToCents } from '#lib/domain/money';
-  import { enqueueOfflineTransaction } from '#lib/offline/queue';
+  import {
+    flushOfflineQueue,
+    listOfflineTransactions,
+    type QueuedTransactionPayload
+  } from '#lib/offline/queue';
   import type { AccountWithBalance } from '#lib/server/queries/accounts';
   import { balanceCheckModal } from '#lib/stores/balance-check.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -19,13 +24,65 @@
   let selectedAccountId = $state('');
   let realBalanceInput = $state('');
   let saving = $state(false);
+  let syncing = $state(false);
   let errorMsg = $state<string | null>(null);
+  let isOffline = $state(false);
+  let queuedItems = $state<QueuedTransactionPayload[]>([]);
 
   const accountOptions = $derived(accounts.map((a) => ({ value: a.id, label: a.name })));
   const selectedAccount = $derived(accounts.find((a) => a.id === selectedAccountId) ?? accounts[0] ?? null);
 
+  const pendingForAccount = $derived(
+    selectedAccount
+      ? queuedItems.filter(
+          (item) => item.accountId === selectedAccount.id || item.toAccountId === selectedAccount.id
+        )
+      : []
+  );
+
+  const adjustmentBlockedReason = $derived.by(() => {
+    if (pendingForAccount.length > 0 && selectedAccount) {
+      const n = pendingForAccount.length;
+      return `You have ${n} unsynced offline ${n === 1 ? 'entry' : 'entries'} for ${selectedAccount.name}. Sync before recording an adjustment so that money isn't counted twice.`;
+    }
+    if (queuedItems.length > 0) {
+      const n = queuedItems.length;
+      return `You have ${n} unsynced offline ${n === 1 ? 'entry' : 'entries'}. Sync before recording an adjustment so balances stay accurate.`;
+    }
+    if (isOffline) {
+      return "You're offline. Reconnect and sync before recording an adjustment so Peel has your latest balance.";
+    }
+    return null;
+  });
+
+  async function refreshSyncState() {
+    isOffline = typeof navigator !== 'undefined' ? !navigator.onLine : false;
+    queuedItems = await listOfflineTransactions();
+  }
+
+  async function syncPendingNow() {
+    if (syncing) return;
+    syncing = true;
+    try {
+      const res = await flushOfflineQueue();
+      if (res.synced > 0) {
+        await invalidateAll();
+        showToast(`Synced ${res.synced} offline ${res.synced === 1 ? 'entry' : 'entries'}`);
+      } else if (res.authExpired) {
+        errorMsg = 'Session expired. Log in again to sync your offline entries.';
+      } else if (res.retryableError) {
+        errorMsg = 'Could not sync right now. Try again once the server is reachable.';
+      }
+      await refreshSyncState();
+    } finally {
+      syncing = false;
+    }
+  }
+
+  let wasOpen = false;
   $effect(() => {
-    if (balanceCheckModal.open) {
+    const isOpen = balanceCheckModal.open;
+    if (isOpen && !wasOpen) {
       errorMsg = null;
       const targetId =
         balanceCheckModal.initialAccountId &&
@@ -34,7 +91,9 @@
           : (accounts[0]?.id ?? '');
       selectedAccountId = targetId;
       realBalanceInput = '';
+      void refreshSyncState();
     }
+    wasOpen = isOpen;
   });
 
   const parsedRealCents = $derived.by(() => {
@@ -65,6 +124,11 @@
   async function recordAdjustment() {
     if (!selectedAccount || !checkResult || checkResult.diffCents === 0) return;
     errorMsg = null;
+    await refreshSyncState();
+    if (adjustmentBlockedReason) {
+      return;
+    }
+
     saving = true;
 
     const clientId =
@@ -85,42 +149,26 @@
     };
 
     try {
-      let res: Response | null = null;
-      let shouldQueue = false;
+      let res: Response;
       try {
         res = await fetch('/api/transactions', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (res.status === 401 || res.status === 403 || res.status >= 500 || res.status === 429) {
-          shouldQueue = true;
-        }
       } catch {
-        shouldQueue = true;
-      }
-
-      if (shouldQueue) {
-        await enqueueOfflineTransaction({
-          clientId,
-          type: 'adjustment',
-          signedAmountCents: payload.signedAmountCents,
-          date: payload.date,
-          description: payload.description,
-          categoryId: null,
-          accountId: payload.accountId,
-          toAccountId: null,
-          notes: null,
-          repeatMonthly: false,
-          queuedAt: Date.now()
-        });
-        balanceCheckModal.close();
-        showToast('Adjustment saved offline — will sync automatically');
+        isOffline = true;
+        errorMsg = 'Could not reach Peel. Reconnect and sync before recording an adjustment.';
         return;
       }
 
-      const data = (await res!.json().catch(() => null)) as { id?: string; error?: string } | null;
-      if (!res!.ok || !data?.id) {
+      if (res.status === 401 || res.status === 403 || (res.redirected && res.url.includes('/login'))) {
+        errorMsg = 'Session expired. Log in again before recording an adjustment.';
+        return;
+      }
+
+      const data = (await res.json().catch(() => null)) as { id?: string; error?: string } | null;
+      if (!res.ok || !data?.id) {
         errorMsg = data?.error ?? 'Could not record adjustment.';
         return;
       }
@@ -139,6 +187,15 @@
     }
   }
 </script>
+
+<svelte:window
+  ononline={() => {
+    if (balanceCheckModal.open) void syncPendingNow();
+  }}
+  onoffline={() => {
+    if (balanceCheckModal.open) void refreshSyncState();
+  }}
+/>
 
 <Modal bind:open={balanceCheckModal.open} title="Balance check" maxWidth="480px">
   {#if accounts.length === 0}
@@ -175,6 +232,26 @@
         </div>
       {/if}
 
+      {#if adjustmentBlockedReason}
+        <div class="bc-notice" role="status">
+          <WarningCircle size={18} weight="fill" class="bc-notice__icon" aria-hidden="true" />
+          <div class="bc-notice__body">
+            <p class="bc-notice__text">{adjustmentBlockedReason}</p>
+            {#if !isOffline && queuedItems.length > 0}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={syncing}
+                onclick={() => void syncPendingNow()}
+              >
+                {syncing ? 'Syncing…' : 'Sync now'}
+              </Button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
       {#if checkResult}
         <div class="bc-row" class:bc-row--matched={checkResult.status === 'matched'}>
           <span class="bc-row__label">Difference</span>
@@ -193,8 +270,7 @@
           <p class="bc-hint">Matches Peel! No adjustment needed.</p>
         {:else}
           <p class="bc-hint">
-            Add what you forgot, or record the difference as an adjustment. Adjustments update your
-            balance without affecting spending stats.
+            Add what you forgot, or record the difference as an adjustment.
           </p>
 
           {#if errorMsg}
@@ -207,7 +283,11 @@
                 ? 'Add missing income'
                 : 'Add missing expense'}
             </Button>
-            <Button variant="secondary" disabled={saving} onclick={() => void recordAdjustment()}>
+            <Button
+              variant="secondary"
+              disabled={saving || adjustmentBlockedReason !== null}
+              onclick={() => void recordAdjustment()}
+            >
               {saving ? 'Recording…' : 'Record adjustment'}
             </Button>
           </div>
@@ -246,6 +326,35 @@
 
   .bc-row__val {
     font-weight: 600;
+  }
+
+  .bc-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+    border: 1.5px solid var(--sky);
+    color: var(--text);
+  }
+
+  .bc-notice :global(.bc-notice__icon) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--sky-text);
+  }
+
+  .bc-notice__body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .bc-notice__text {
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 
   .bc-hint,
