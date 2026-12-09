@@ -12,13 +12,28 @@ const WidgetEntrySchema = z.object({
   size: z.enum(['sm', 'md', 'lg'])
 });
 
+const GridItemSchema = z.object({
+  id: z.string().min(1).max(40),
+  x: z.number().int().min(0).max(11),
+  y: z.number().int().min(0).max(200),
+  w: z.number().int().min(1).max(12),
+  h: z.number().int().min(1).max(20),
+  visible: z.boolean()
+});
+
+const DesktopGridV2Schema = z.object({
+  version: z.literal(2),
+  cols: z.literal(12),
+  items: z.array(GridItemSchema).max(30)
+});
+
 const PreferencesSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).optional(),
   themePreset: z.enum(['peel', 'mono', 'amoled']).optional(),
   accentColor: z.enum(['lime', 'sky', 'amber', 'mint', 'coral']).optional(),
   layoutWidth: z.enum(['narrow', 'comfortable', 'wide', 'full']).optional(),
   blurAmounts: z.boolean().optional(),
-  homeLayoutDesktop: z.array(WidgetEntrySchema).max(30).nullable().optional(),
+  homeLayoutDesktop: z.union([DesktopGridV2Schema, z.array(WidgetEntrySchema).max(30)]).nullable().optional(),
   homeLayoutMobile: z.array(WidgetEntrySchema).max(30).nullable().optional()
 });
 

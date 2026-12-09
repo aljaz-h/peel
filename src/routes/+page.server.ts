@@ -1,6 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { addDays, diffDays, todayInTimezone } from '#lib/domain/dates';
 import {
+  gridToWidgetList,
+  normalizeDesktopGrid,
+  parseStoredDesktopGrid
+} from '#lib/domain/home-grid';
+import {
   normalizeHomeLayout,
   parseStoredHomeLayout,
   type WidgetId
@@ -95,15 +100,16 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     noSpendStreaks: settingsRow?.showNoSpendStreaks ?? false
   };
 
-  const storedDesktop = parseStoredHomeLayout(settingsRow?.homeLayoutDesktop);
+  const storedDesktopGrid = parseStoredDesktopGrid(settingsRow?.homeLayoutDesktop);
   const storedMobile = parseStoredHomeLayout(settingsRow?.homeLayoutMobile);
-  const isCustomDesktop = storedDesktop !== null;
+  const isCustomDesktop = storedDesktopGrid !== null;
   const isCustomMobile = storedMobile !== null;
-  const homeLayoutDesktop = normalizeHomeLayout(storedDesktop, enabledFeatures);
+  const homeGridDesktop = normalizeDesktopGrid(storedDesktopGrid, enabledFeatures);
+  const homeLayoutDesktop = gridToWidgetList(homeGridDesktop, enabledFeatures);
   const homeLayoutMobile = normalizeHomeLayout(storedMobile, enabledFeatures);
 
   const isWidgetEnabledAnywhere = (id: WidgetId) =>
-    homeLayoutDesktop.some((w) => w.id === id && w.visible) ||
+    homeGridDesktop.items.some((w) => w.id === id && w.visible) ||
     homeLayoutMobile.some((w) => w.id === id && w.visible);
 
   // Category limits: quiet until >= 80% so Home stays calm
@@ -146,7 +152,7 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
 
   // Optional widget queries: only run if enabled so default 500k Home stays fast (< 250ms)
   const recentTransactions = isWidgetEnabledAnywhere('recent-transactions')
-    ? listTransactionsPage(handle, ownerId, { limit: 5 }).items
+    ? listTransactionsPage(handle, ownerId, { limit: isCustomDesktop ? 8 : 5 }).items
     : [];
 
   const noSpendStreak =
@@ -178,12 +184,13 @@ export const load: PageServerLoad = async ({ locals, parent, url }) => {
     lowPoint: overview.lowPoint,
     activeLimitAlerts,
     weeklyCheckin,
-    topGoals: overview.goals.slice(0, 3),
+    topGoals: overview.goals.slice(0, isCustomDesktop ? 6 : 3),
     comingUp,
     remindBeforeBills: settingsRow?.notifyBillReminders ?? true,
     enabledFeatures,
     isCustomDesktop,
     isCustomMobile,
+    homeGridDesktop,
     homeLayoutDesktop,
     homeLayoutMobile,
     netWorthSummary,

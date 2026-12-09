@@ -10,6 +10,7 @@
   import WeeklyCheckinModal from '#lib/components/features/WeeklyCheckinModal.svelte';
   import FavoritesWidget from '#lib/components/widgets/FavoritesWidget.svelte';
   import HomeCustomizePanel from '#lib/components/widgets/HomeCustomizePanel.svelte';
+  import HomeGridEditor from '#lib/components/widgets/HomeGridEditor.svelte';
   import NetWorthWidget from '#lib/components/widgets/NetWorthWidget.svelte';
   import NoSpendStreakWidget from '#lib/components/widgets/NoSpendStreakWidget.svelte';
   import OwedOwingWidget from '#lib/components/widgets/OwedOwingWidget.svelte';
@@ -18,7 +19,12 @@
   import SubscriptionsTotalWidget from '#lib/components/widgets/SubscriptionsTotalWidget.svelte';
   import { Button, MoneyAmount, Progress, Switch, TickBar, showToast } from '#lib/components/ui';
   import { formatShortDate, parseIsoDate } from '#lib/domain/dates';
-  import type { HomeWidgetConfig } from '#lib/domain/home-widgets';
+  import {
+    migrateLegacyListToGrid,
+    type HomeGridItem,
+    type HomeGridLayoutV2
+  } from '#lib/domain/home-grid';
+  import type { HomeWidgetConfig, WidgetId } from '#lib/domain/home-widgets';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { PageData } from './$types';
@@ -32,25 +38,77 @@
   let breakdownOpen = $state(false);
   let checkinOpen = $state(false);
   let customizeOpen = $state(false);
+  let gridEditMode = $state(false);
   let savingLayout = $state(false);
   let isPhoneViewport = $state(false);
+  let isDesktopGridViewport = $state(true);
   let remindBeforeBills = $derived(data.remindBeforeBills);
   let dismissingLowPoint = $state(false);
   let forecastSectionEl = $state<HTMLElement | null>(null);
 
   onMount(() => {
-    const mq = window.matchMedia('(max-width: 960px)');
-    isPhoneViewport = mq.matches;
-    const onChange = (e: MediaQueryListEvent) => {
+    const mqPhone = window.matchMedia('(max-width: 960px)');
+    const mqDesktopGrid = window.matchMedia('(min-width: 1024px)');
+    isPhoneViewport = mqPhone.matches;
+    isDesktopGridViewport = mqDesktopGrid.matches;
+    const onPhoneChange = (e: MediaQueryListEvent) => {
       isPhoneViewport = e.matches;
     };
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const onGridChange = (e: MediaQueryListEvent) => {
+      isDesktopGridViewport = e.matches;
+      if (!e.matches) gridEditMode = false;
+    };
+    mqPhone.addEventListener('change', onPhoneChange);
+    mqDesktopGrid.addEventListener('change', onGridChange);
+    return () => {
+      mqPhone.removeEventListener('change', onPhoneChange);
+      mqDesktopGrid.removeEventListener('change', onGridChange);
+    };
   });
 
   const activeLayout = $derived(isPhoneViewport ? data.homeLayoutMobile : data.homeLayoutDesktop);
   const isCustomActive = $derived(isPhoneViewport ? data.isCustomMobile : data.isCustomDesktop);
   const visibleCustomWidgets = $derived(activeLayout.filter((w) => w.visible));
+
+  const hiddenWhenEmptyDesktop = $derived.by(() => {
+    const s = new Set<WidgetId>();
+    if (!showLowPoint) s.add('low-point-warning');
+    if (data.activeLimitAlerts.length === 0) s.add('category-limits');
+    if (!data.weeklyCheckin.due) s.add('weekly-checkin');
+    if (data.comingUp.length === 0) s.add('upcoming-bills');
+    if (data.topGoals.length === 0) s.add('goals');
+    if (data.subscriptionsSummary.activeCount === 0 && data.subscriptionsSummary.monthlyCents === 0)
+      s.add('subscriptions-total');
+    if (data.owedSummary.owedToMeCents === 0 && data.owedSummary.iOweCents === 0)
+      s.add('owed-owing');
+    if (data.favorites.length === 0) s.add('favorites');
+    return s;
+  });
+
+  const collapsedDesktopGridEmpty = $derived(
+    data.homeGridDesktop.items
+      .filter((it) => it.visible && isCollapsibleEmpty(it.id))
+      .map((it) => EMPTY_WIDGET_LINKS[it.id])
+      .filter((x): x is { label: string; href: string } => Boolean(x))
+  );
+
+  async function saveDesktopGrid(next: HomeGridLayoutV2) {
+    savingLayout = true;
+    try {
+      const res = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ homeLayoutDesktop: next })
+      });
+      if (res.ok) {
+        gridEditMode = false;
+        await invalidateAll();
+        showToast('Home layout saved');
+      }
+    } finally {
+      savingLayout = false;
+    }
+  }
 
   function isCollapsibleEmpty(id: string): boolean {
     if (id === 'upcoming-bills') return data.comingUp.length === 0;
@@ -142,7 +200,7 @@
     try {
       const payload = isPhoneViewport
         ? { homeLayoutMobile: next }
-        : { homeLayoutDesktop: next };
+        : { homeLayoutDesktop: migrateLegacyListToGrid(next) };
       const res = await fetch('/api/preferences', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -150,6 +208,7 @@
       });
       if (res.ok) {
         customizeOpen = false;
+        gridEditMode = false;
         await invalidateAll();
         showToast('Home layout saved');
       }
@@ -171,11 +230,20 @@
       });
       if (res.ok) {
         customizeOpen = false;
+        gridEditMode = false;
         await invalidateAll();
         showToast('Home layout reset to default');
       }
     } finally {
       savingLayout = false;
+    }
+  }
+
+  function handleCustomizeClick() {
+    if (isDesktopGridViewport) {
+      gridEditMode = !gridEditMode;
+    } else {
+      customizeOpen = true;
     }
   }
 
@@ -272,17 +340,259 @@
       <h1 class="home__title home__title--mobile">{headlineMobile}</h1>
     </div>
     <Button
-      variant="outline"
+      variant={gridEditMode ? 'primary' : 'outline'}
       size="sm"
-      onclick={() => (customizeOpen = true)}
+      onclick={handleCustomizeClick}
       ariaLabel="Customize Home"
     >
       <SlidersHorizontal size={16} weight="bold" aria-hidden="true" />
-      <span>Customize</span>
+      <span>{gridEditMode ? 'Editing' : 'Customize'}</span>
     </Button>
   </div>
 
-  {#if isCustomActive}
+  {#snippet renderDesktopGridWidget(item: HomeGridItem)}
+    {#if item.id === 'safe-to-spend'}
+      <section
+        class="peel-card hero-card"
+        class:peel-card--lime={!isNegative}
+        class:peel-card--coral={isNegative}
+        aria-labelledby="hero-label-grid"
+      >
+        <button
+          type="button"
+          class="hero-tap"
+          aria-label="Inspect Safe to spend breakdown"
+          onclick={() => (breakdownOpen = true)}
+        >
+          <span id="hero-label-grid" class="hero-card__label">Safe to spend</span>
+          <span class="hero-card__amount">
+            <RollingSafeToSpend
+              cents={data.safeToSpend.safeToSpendCents}
+              currencyCode={preferences.currencyCode}
+              blurred={preferences.blurAmounts}
+            />
+          </span>
+          <span class="hero-card__sub">
+            {data.safeToSpend.payday.daysUntilPayday}
+            {data.safeToSpend.payday.daysUntilPayday === 1 ? 'day' : 'days'} until payday, about
+            <MoneyAmount
+              cents={data.safeToSpend.dailyAllowanceCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              hideWholeDecimals
+              blurred={preferences.blurAmounts}
+            />
+            a day
+          </span>
+        </button>
+        <div class="hero-card__actions">
+          <Button variant="ink" onclick={() => quickAddModal.openNew()}>
+            <Plus size={18} weight="bold" aria-hidden="true" />
+            <span>Add expense</span>
+          </Button>
+          <span class="hero-whatif">
+            <Button href="/what-if" variant="ink-outline">What if I buy…</Button>
+          </span>
+        </div>
+      </section>
+    {:else if item.id === 'low-point-warning'}
+      <section class="peel-card low-point-card" aria-labelledby="low-point-heading-grid">
+        <div class="low-point-banner">
+          <p id="low-point-heading-grid" class="low-point-banner__amount font-display tabular-nums">
+            <MoneyAmount
+              cents={data.lowPoint.lowestBalanceCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              blurred={preferences.blurAmounts}
+            />
+          </p>
+          <p class="low-point-banner__sub">
+            your lowest point, on {formatShortDate(data.lowPoint.lowestDate, preferences.locale)}
+          </p>
+        </div>
+        <div class="low-point-actions">
+          <Button variant="secondary" size="sm" onclick={scrollToForecast}>Show forecast</Button>
+          <Button variant="text" size="sm" disabled={dismissingLowPoint} onclick={() => void dismissLowPoint()}>
+            Dismiss
+          </Button>
+        </div>
+      </section>
+    {:else if item.id === 'month-forecast'}
+      <section bind:this={forecastSectionEl} class="peel-card forecast-card" aria-labelledby="forecast-heading-grid">
+        <div class="card-head">
+          <h2 id="forecast-heading-grid">What’s next</h2>
+          <div class="horizon-pills" role="group" aria-label="Forecast range">
+            {#each horizons as m (m)}
+              <button
+                type="button"
+                class="horizon-btn"
+                class:horizon-btn--active={data.horizonMonths === m}
+                aria-pressed={data.horizonMonths === m}
+                onclick={() => void goto(`/?months=${m}`, { reset: false, replace: true })}
+              >
+                {m}m
+              </button>
+            {/each}
+          </div>
+        </div>
+        <ForecastChart points={data.forecast} />
+      </section>
+    {:else if item.id === 'upcoming-bills'}
+      <section class="peel-card coming-card" aria-labelledby="coming-heading-grid">
+        <div class="card-head">
+          <h2 id="coming-heading-grid">Coming up</h2>
+          <a href="/subs" class="muted-link">next 7 days</a>
+        </div>
+        {#if data.comingUp.length === 0}
+          <p class="muted">Nothing due in the next 7 days.</p>
+        {:else}
+          <div class="coming-list">
+            {#each data.comingUp.slice(0, Math.max(2, item.h)) as row (row.ruleId + row.originalDueDate)}
+              {@const badge = dateBadgeParts(row.dueDate)}
+              <a href="/subs" class="coming-row">
+                <div class="coming-row__left">
+                  <div class="date-badge">
+                    <span class="date-badge__day tabular-nums">{badge.day}</span>
+                    <span class="date-badge__mon">{badge.mon}</span>
+                  </div>
+                  <div>
+                    <p class="coming-row__name">{row.name}</p>
+                    <p class="coming-row__sub">{row.subtitle}</p>
+                  </div>
+                </div>
+                <strong class="tabular-nums">
+                  <MoneyAmount
+                    cents={row.amountCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    blurred={preferences.blurAmounts}
+                  />
+                </strong>
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if item.id === 'spending-this-month'}
+      <section class="peel-card month-card" aria-labelledby="month-heading-grid">
+        <div class="card-head">
+          <h2 id="month-heading-grid">{monthLabel}</h2>
+          <span class="muted tabular-nums">
+            <MoneyAmount
+              cents={data.summary.inThisMonthCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              hideWholeDecimals
+              blurred={preferences.blurAmounts}
+            />
+            in
+          </span>
+        </div>
+        <TickBar
+          limeRatio={tickStats.limeRatio}
+          skyRatio={tickStats.skyRatio}
+          ariaLabel="{monthLabel}: spent, bills due, and free money"
+        />
+      </section>
+    {:else if item.id === 'goals'}
+      <section class="peel-card goals-card" aria-labelledby="home-goals-heading-grid">
+        <div class="card-head">
+          <h2 id="home-goals-heading-grid">Goals</h2>
+          <a href="/goals" class="muted-link">View all</a>
+        </div>
+        {#if data.topGoals.length === 0}
+          <p class="muted">No goals yet.</p>
+        {:else}
+          <div class="goals-list">
+            {#each data.topGoals.slice(0, Math.max(2, item.h)) as goal (goal.id)}
+              <a href="/goals" class="goal-item">
+                <div class="goal-item__head">
+                  <span class="goal-item__name">{goal.name}</span>
+                  <span class="muted tabular-nums">
+                    <MoneyAmount cents={goal.savedCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                    of
+                    <MoneyAmount cents={goal.targetCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                  </span>
+                </div>
+                <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if item.id === 'category-limits'}
+      <section class="peel-card limits-home-card" aria-labelledby="home-limits-heading-grid">
+        <div class="card-head">
+          <h2 id="home-limits-heading-grid">Category limits</h2>
+          <a href="/stats" class="muted-link">View in Stats</a>
+        </div>
+        {#if data.activeLimitAlerts.length === 0}
+          <p class="muted">All category limits are under 80%.</p>
+        {:else}
+          <div class="limits-home-list">
+            {#each data.activeLimitAlerts as lim (lim.categoryId)}
+              <div class="limit-home-row">
+                <div class="limit-home-row__head">
+                  <strong>{lim.categoryName}</strong>
+                  <span class="muted tabular-nums">
+                    <MoneyAmount cents={lim.spentCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                    of
+                    <MoneyAmount cents={lim.monthlyLimitCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                  </span>
+                </div>
+                <Progress value={Math.min(lim.spentCents, lim.monthlyLimitCents)} max={lim.monthlyLimitCents} tone={lim.status === 'over' ? 'coral' : 'lime'} label="{lim.categoryName} monthly limit" />
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if item.id === 'weekly-checkin'}
+      <section class="peel-card checkin-home-card" aria-labelledby="home-checkin-heading-grid">
+        <div class="card-head">
+          <div>
+            <h2 id="home-checkin-heading-grid">Weekly check-in</h2>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 2px;">Review unpaid bills, balances, and the week ahead.</p>
+          </div>
+          <Button type="button" variant="primary" size="sm" onclick={() => (checkinOpen = true)}>Start</Button>
+        </div>
+      </section>
+    {:else if item.id === 'no-spend-streak'}
+      <NoSpendStreakWidget streak={data.noSpendStreak} />
+    {:else if item.id === 'recent-transactions'}
+      <RecentTransactionsWidget transactions={data.recentTransactions.slice(0, Math.max(3, item.h + 1))} />
+    {:else if item.id === 'net-worth'}
+      <NetWorthWidget {...data.netWorthSummary} />
+    {:else if item.id === 'subscriptions-total'}
+      <SubscriptionsTotalWidget {...data.subscriptionsSummary} />
+    {:else if item.id === 'owed-owing'}
+      <OwedOwingWidget {...data.owedSummary} />
+    {:else if item.id === 'quick-add'}
+      <QuickAddWidget />
+    {:else if item.id === 'favorites'}
+      <FavoritesWidget
+        favorites={data.favorites}
+        accounts={data.accounts}
+        categories={data.categories}
+        today={data.today}
+      />
+    {/if}
+  {/snippet}
+
+  {#if isDesktopGridViewport && (data.isCustomDesktop || gridEditMode)}
+    <HomeGridEditor
+      layout={data.homeGridDesktop}
+      editing={gridEditMode}
+      saving={savingLayout}
+      enabledFeatures={data.enabledFeatures}
+      hiddenWhenEmpty={hiddenWhenEmptyDesktop}
+      collapsedEmptyLinks={collapsedDesktopGridEmpty}
+      renderWidget={renderDesktopGridWidget}
+      onSave={(next) => void saveDesktopGrid(next)}
+      onCancel={() => (gridEditMode = false)}
+      onReset={() => void resetHomeLayout()}
+      onOpenWidgetList={() => (customizeOpen = true)}
+    />
+  {:else if isCustomActive}
     <div class="home-custom-grid">
       {#each packedCustomWidgets as { widget, span } (widget.id)}
         <div class="home-slot" style:--slot-span={span}>

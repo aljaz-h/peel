@@ -69,9 +69,10 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   await page.getByRole('button', { name: /^Details$/i }).click();
   await expect(page.getByRole('button', { name: /Details: On/i })).toBeVisible();
 
-  // 5. Home Customize: enable Net worth & Quick actions, save, verify persistence across reload, then Reset to default
+  // 5. Home Customize: open desktop edit mode -> Widget list, enable Net worth, save, verify reload, then Reset
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Customize Home/i }).click();
+  await page.getByRole('button', { name: /Widget list/i }).click();
   await expect(page.getByRole('heading', { name: /Customize Home/i })).toBeVisible();
   // Safe to spend is locked ("Always on")
   await expect(page.getByText('Always on')).toBeVisible();
@@ -79,7 +80,7 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   // Toggle "Net worth & balances" from Hidden -> Shown
   const nwRow = page.locator('.cust-row', { hasText: 'Net worth & balances' });
   await nwRow.getByRole('button', { name: 'Hidden' }).click();
-  await page.getByRole('button', { name: 'Save layout' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save layout' }).click();
 
   await expect(page.getByRole('heading', { name: /Net worth & balances/i })).toBeVisible();
   await page.reload({ waitUntil: 'networkidle' });
@@ -88,7 +89,7 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   // Reset to default with confirmation
   await page.getByRole('button', { name: /Customize Home/i }).click();
   await page.getByRole('button', { name: 'Reset to default' }).click();
-  await page.getByRole('button', { name: 'Yes, reset' }).click();
+  await page.getByRole('button', { name: 'Confirm reset' }).click();
   await expect(page.getByRole('heading', { name: /Net worth & balances/i })).not.toBeVisible();
 
   // Restore Peel Dark + Lime + Narrow so subsequent tests see clean defaults
