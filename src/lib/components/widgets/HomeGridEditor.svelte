@@ -6,7 +6,7 @@
   import ListBullets from 'phosphor-svelte/lib/ListBullets';
   import Plus from 'phosphor-svelte/lib/Plus';
   import type { Snippet } from 'svelte';
-  import { Button } from '#lib/components/ui';
+  import { Button, SegmentedControl } from '#lib/components/ui';
   import {
     HOME_GRID_COLS,
     HOME_GRID_GAP,
@@ -20,6 +20,7 @@
     resolveGridLayout,
     type HomeGridItem,
     type HomeGridLayoutV2,
+    type HomeGridMode,
     type HomeGridPresetId
   } from '#lib/domain/home-grid';
   import { WIDGET_META_MAP, type WidgetId } from '#lib/domain/home-widgets';
@@ -54,10 +55,18 @@
   }: Props = $props();
 
   let draft = $state<HomeGridItem[]>([]);
+  let draftMode = $state<HomeGridMode>('custom');
   let undoStack = $state<HomeGridItem[][]>([]);
   let redoStack = $state<HomeGridItem[][]>([]);
   let confirmReset = $state(false);
   let announcement = $state('');
+
+  const modeOptions = [
+    { value: 'auto', label: 'Automatic' },
+    { value: 'custom', label: 'Custom grid' }
+  ] as const;
+
+  const activeMode = $derived<HomeGridMode>(editing ? draftMode : (layout.mode ?? 'custom'));
 
   // Active pointer interaction
   let gridEl = $state<HTMLDivElement | null>(null);
@@ -77,6 +86,7 @@
   $effect(() => {
     if (!editing) {
       draft = layout.items.map((it) => ({ ...it }));
+      draftMode = layout.mode ?? 'custom';
       undoStack = [];
       redoStack = [];
       confirmReset = false;
@@ -85,6 +95,7 @@
       interactionMode = 'none';
     } else if (draft.length === 0) {
       draft = layout.items.map((it) => ({ ...it }));
+      draftMode = layout.mode ?? 'custom';
     }
   });
 
@@ -101,6 +112,42 @@
       if (!editing && hiddenWhenEmpty.has(it.id)) return false;
       return true;
     });
+  });
+
+  // Auto-packed 12-column rows (every row fills all 12 columns cleanly with natural card height)
+  const autoPackedItems = $derived.by(() => {
+    const ordered = [...displayedItems].sort((a, b) => a.y - b.y || a.x - b.x);
+    const rows: Array<Array<{ item: HomeGridItem; span: number }>> = [];
+    let currentRow: Array<{ item: HomeGridItem; span: number }> = [];
+    let currentSum = 0;
+
+    for (const item of ordered) {
+      const span = Math.max(4, Math.min(12, item.w));
+      if (currentRow.length > 0 && currentSum + span > 12) {
+        rows.push(currentRow);
+        currentRow = [];
+        currentSum = 0;
+      }
+      currentRow.push({ item, span });
+      currentSum += span;
+    }
+    if (currentRow.length > 0) rows.push(currentRow);
+
+    const out: Array<{ item: HomeGridItem; span: number }> = [];
+    for (const row of rows) {
+      const sum = row.reduce((acc, r) => acc + r.span, 0);
+      if (sum < 12) {
+        let extra = 12 - sum;
+        let idx = 0;
+        while (extra > 0) {
+          row[idx % row.length]!.span += 1;
+          extra -= 1;
+          idx += 1;
+        }
+      }
+      out.push(...row);
+    }
+    return out;
   });
 
   const hiddenWidgets = $derived(
@@ -324,6 +371,7 @@
     onSave({
       version: HOME_GRID_SCHEMA_VERSION,
       cols: HOME_GRID_COLS,
+      mode: draftMode,
       items: resolveGridLayout(draft)
     });
   }
@@ -338,6 +386,15 @@
   {#if editing}
     <div class="edit-toolbar peel-card" role="toolbar" aria-label="Home layout editor controls">
       <div class="edit-toolbar__group">
+        <SegmentedControl
+          ariaLabel="Layout mode"
+          options={modeOptions}
+          value={draftMode}
+          onchange={(next) => {
+            draftMode = next;
+            announcement = next === 'auto' ? 'Switched to automatic packing.' : 'Switched to custom drag and resize grid.';
+          }}
+        />
         <span class="edit-toolbar__label">Presets:</span>
         <Button variant="outline" size="sm" onclick={() => applyPreset('minimal')}>Minimal</Button>
         <Button variant="outline" size="sm" onclick={() => applyPreset('balanced')}>Balanced</Button>
@@ -400,6 +457,41 @@
   {/if}
 
   <div class="grid-workspace" class:grid-workspace--with-panel={editing}>
+    {#if activeMode === 'auto'}
+      <div class="auto-grid" class:auto-grid--editing={editing}>
+        {#each autoPackedItems as { item, span } (item.id)}
+          {@const meta = WIDGET_META_MAP[item.id]}
+          <div
+            class="auto-grid-item"
+            class:grid-item--editing={editing}
+            data-widget-id={item.id}
+            style:grid-column="span {span}"
+          >
+            {#if editing}
+              <div class="edit-chrome">
+                <span class="drag-handle__name">{meta.label}</span>
+                <div class="edit-chrome__right">
+                  {#if meta.removable}
+                    <button
+                      type="button"
+                      class="hide-btn"
+                      aria-label="Hide {meta.label}"
+                      title="Hide widget"
+                      onclick={() => hideWidget(item.id)}
+                    >
+                      <EyeSlash size={15} weight="bold" aria-hidden="true" />
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+            <div class="widget-shell widget-shell--auto">
+              {@render renderWidget(item)}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else}
     <div
       bind:this={gridEl}
       class="desktop-grid"
@@ -527,6 +619,7 @@
         </div>
       {/each}
     </div>
+    {/if}
 
     {#if editing}
       <aside class="peel-card hidden-panel" aria-label="Hidden widgets">
@@ -687,6 +780,31 @@
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
   }
 
+  .auto-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+
+  .auto-grid-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+    container-name: widget;
+  }
+
+  .widget-shell--auto {
+    flex: 1;
+    overflow: visible;
+  }
+
+  .widget-shell--auto > :global(*) {
+    height: 100%;
+    overflow: visible;
+  }
+
   .widget-shell {
     flex: 1;
     min-height: 0;
@@ -701,12 +819,12 @@
     flex: 1;
     min-height: 0;
     height: 100%;
-    overflow-y: auto;
+    overflow: hidden;
   }
 
   .widget-shell :global(.hero-card) {
-    padding: 20px 24px;
-    gap: 14px;
+    padding: 18px 24px;
+    gap: 12px;
     justify-content: space-between;
   }
 

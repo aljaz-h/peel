@@ -24,6 +24,7 @@ const GridItemSchema = z.object({
 const DesktopGridV2Schema = z.object({
   version: z.literal(2),
   cols: z.literal(12),
+  mode: z.enum(['auto', 'custom']).optional(),
   items: z.array(GridItemSchema).max(30)
 });
 

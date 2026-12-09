@@ -25,10 +25,13 @@ test('Desktop Home Grid: drag, resize with min/max, keyboard move/resize + aria-
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Customize Home/i }).click();
 
-  // Edit toolbar + dashed underlay + hidden widgets side panel appear
+  // Edit toolbar + Automatic/Custom mode switch + hidden widgets side panel appear
   await expect(page.getByRole('toolbar', { name: /Home layout editor controls/i })).toBeVisible();
-  await expect(page.locator('.grid-underlay')).toBeVisible();
   await expect(page.getByRole('complementary', { name: /Hidden widgets/i })).toBeVisible();
+
+  // Switch to Custom grid mode to test drag, resize, and dashed underlay
+  await page.getByRole('radiogroup', { name: 'Layout mode' }).getByRole('radio', { name: 'Custom grid' }).click();
+  await expect(page.locator('.grid-underlay')).toBeVisible();
 
   // 1. Add a hidden widget (Net worth & balances)
   const hiddenPanel = page.getByRole('complementary', { name: /Hidden widgets/i });
@@ -114,13 +117,13 @@ test('Desktop Home Grid: drag, resize with min/max, keyboard move/resize + aria-
   await page.getByRole('button', { name: /^Save layout$/i }).click();
   await expect(page.getByRole('toolbar', { name: /Home layout editor controls/i })).toHaveCount(0);
 
-  await expect(page.locator('.grid-item[data-widget-id="net-worth"]')).toBeVisible();
+  await expect(page.locator('[data-widget-id="net-worth"]')).toBeVisible();
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(page.locator('.grid-item[data-widget-id="net-worth"]')).toBeVisible();
+  await expect(page.locator('[data-widget-id="net-worth"]')).toBeVisible();
 
   // 8. Reset to default with confirmation
   await page.getByRole('button', { name: /Customize Home/i }).click();
   await page.getByRole('button', { name: /^Reset to default$/i }).click();
   await page.getByRole('button', { name: /^Confirm reset$/i }).click();
-  await expect(page.locator('.grid-item[data-widget-id="net-worth"]')).toHaveCount(0);
+  await expect(page.locator('[data-widget-id="net-worth"]')).toHaveCount(0);
 });

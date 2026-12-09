@@ -8,7 +8,7 @@ import {
 } from './home-widgets';
 
 export const HOME_GRID_COLS = 12;
-export const HOME_GRID_ROW_HEIGHT = 76; // px per grid row unit
+export const HOME_GRID_ROW_HEIGHT = 92; // px per grid row unit (prevents clipping/scrollbars)
 export const HOME_GRID_GAP = 16; // px gap between grid cells
 export const HOME_GRID_SCHEMA_VERSION = 2 as const;
 
@@ -30,9 +30,12 @@ export interface HomeGridItem {
   visible: boolean;
 }
 
+export type HomeGridMode = 'auto' | 'custom';
+
 export interface HomeGridLayoutV2 {
   version: typeof HOME_GRID_SCHEMA_VERSION;
   cols: typeof HOME_GRID_COLS;
+  mode?: HomeGridMode;
   items: HomeGridItem[];
 }
 
@@ -354,8 +357,15 @@ export function parseStoredDesktopGrid(raw: string | null | undefined): HomeGrid
           })
         );
       }
+      const rawMode = (parsed as { mode?: unknown }).mode;
+      const mode: HomeGridMode = rawMode === 'auto' ? 'auto' : 'custom';
       return out.length > 0
-        ? { version: HOME_GRID_SCHEMA_VERSION, cols: HOME_GRID_COLS, items: resolveGridLayout(out) }
+        ? {
+            version: HOME_GRID_SCHEMA_VERSION,
+            cols: HOME_GRID_COLS,
+            mode,
+            items: resolveGridLayout(out)
+          }
         : null;
     }
     return null;
@@ -400,6 +410,7 @@ export function normalizeDesktopGrid(
   return {
     version: HOME_GRID_SCHEMA_VERSION,
     cols: HOME_GRID_COLS,
+    mode: saved?.mode ?? 'auto',
     items: resolveGridLayout(merged)
   };
 }
