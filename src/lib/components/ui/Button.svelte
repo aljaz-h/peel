@@ -107,8 +107,14 @@
       transform var(--dur-fast) var(--ease-out);
   }
 
+  @media (hover: hover) {
+    .peel-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+  }
+
   .peel-btn:active:not(:disabled) {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
 
   .peel-btn:disabled,

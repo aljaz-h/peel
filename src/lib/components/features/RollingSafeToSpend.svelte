@@ -1,6 +1,7 @@
 <script lang="ts">
   import NumberFlow from '@number-flow/svelte';
   import { getCurrencyOption } from '#lib/config';
+  import { preferences } from '#lib/stores/preferences.svelte';
 
   interface Props {
     cents: number;
@@ -31,6 +32,7 @@
         maximumFractionDigits: 0
       }}
       respectMotionPreference={true}
+      animated={!preferences.effectiveReducedMotion}
     /><span class="hero-cents">.{fracStr}</span>
   </span>
 {/if}

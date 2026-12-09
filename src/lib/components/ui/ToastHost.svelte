@@ -4,6 +4,8 @@
 
 <Toaster
   position="bottom-center"
+  expand={true}
+  visibleToasts={4}
   toastOptions={{
     class: 'peel-toast'
   }}

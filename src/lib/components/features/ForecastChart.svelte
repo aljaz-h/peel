@@ -129,14 +129,33 @@
     gap: 8px;
   }
 
+  @keyframes peel-chart-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .chart-box {
     width: 100%;
     height: 196px;
+    animation: peel-chart-in var(--dur-base) var(--ease-out) both;
+  }
+
+  .chart-box :global(rect) {
+    transition:
+      opacity var(--dur-fast) var(--ease-out),
+      transform var(--dur-base) var(--ease-out);
   }
 
   .hover-readout {
     font-size: 0.875rem;
     color: var(--text);
+    animation: peel-chart-in var(--dur-fast) var(--ease-out) both;
   }
 
   .muted {

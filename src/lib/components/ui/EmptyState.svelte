@@ -21,6 +21,17 @@
 </div>
 
 <style>
+  @keyframes peel-empty-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .empty-state {
     display: flex;
     flex-direction: column;
@@ -31,6 +42,7 @@
     padding: 36px 24px;
     border-radius: var(--radius-card);
     background-color: var(--card);
+    animation: peel-empty-in var(--dur-base) var(--ease-out) both;
   }
 
   .empty-state__title {

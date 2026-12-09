@@ -64,9 +64,32 @@ textarea {
 }
 
 /* Focus indicators — high-contrast sky outline, never suppressed */
+:where(a, button, input, select, textarea, [tabindex]) {
+  outline: 0 solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--dur-fast) var(--ease-out);
+}
+
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* Smooth theme switch (applied briefly by preferences.applyThemeToDocument) */
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning .peel-card,
+html.theme-transitioning .desktop-header,
+html.theme-transitioning .mobile-header,
+html.theme-transitioning .nav-pill,
+html.theme-transitioning .mobile-nav,
+html.theme-transitioning .header-btn,
+html.theme-transitioning .segmented,
+html.theme-transitioning .field__input {
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out) !important;
 }
 
 /* Canonical visually-hidden utility (keeps focusable skip links visible on focus) */
@@ -133,13 +156,93 @@ textarea {
   font-weight: 600 !important;
 }
 
+/* View Transitions for smooth route changes (navbar stays still) */
+@keyframes peel-vt-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes peel-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+::view-transition-old(peel-main) {
+  animation: peel-vt-out 150ms var(--ease-out) both;
+}
+
+::view-transition-new(peel-main) {
+  animation: peel-vt-in 200ms var(--ease-out) both;
+}
+
+::view-transition-group(peel-header),
+::view-transition-group(peel-bottom-nav) {
+  animation: none;
+}
+
+::view-transition-old(peel-header),
+::view-transition-new(peel-header),
+::view-transition-old(peel-bottom-nav),
+::view-transition-new(peel-bottom-nav) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Reduced motion: OS preference OR explicit Settings override */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    --dur-sheet: 0ms;
+  }
+
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+:root[data-reduce-motion='true'] {
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+  --dur-sheet: 0ms;
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-reduce-motion='true']::view-transition-group(*),
+:root[data-reduce-motion='true']::view-transition-old(*),
+:root[data-reduce-motion='true']::view-transition-new(*) {
+  animation: none !important;
 }

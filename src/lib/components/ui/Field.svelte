@@ -205,6 +205,17 @@
     background-color: var(--raised-hover);
   }
 
+  @keyframes peel-error-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .field__error {
     display: inline-flex;
     align-items: center;
@@ -212,5 +223,6 @@
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--coral-text);
+    animation: peel-error-in var(--dur-fast) var(--ease-out) both;
   }
 </style>

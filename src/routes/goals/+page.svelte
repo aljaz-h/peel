@@ -156,12 +156,19 @@
     <div
       class="goals-grid"
       aria-label="Savings goals"
-      use:dndzone={{ items: goalList, flipDurationMs: 200, dropTargetStyle: {} }}
+      use:dndzone={{
+        items: goalList,
+        flipDurationMs: preferences.effectiveReducedMotion ? 0 : 200,
+        dropTargetStyle: {}
+      }}
       onconsider={handleDndConsider}
       onfinalize={(e) => void handleDndFinalize(e)}
     >
       {#each goalList as goal (goal.id)}
-        <article class="peel-card goal-card" animate:flip={{ duration: 200 }}>
+        <article
+          class="peel-card goal-card"
+          animate:flip={{ duration: preferences.effectiveReducedMotion ? 0 : 200 }}
+        >
           <div class="goal-card__top">
             <div class="goal-card__title-wrap">
               <DotsSixVertical size={18} weight="bold" class="drag-icon" aria-hidden="true" />

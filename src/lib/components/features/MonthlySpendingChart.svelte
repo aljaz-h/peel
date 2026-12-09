@@ -96,13 +96,34 @@
     gap: 6px;
   }
 
+  @keyframes peel-spend-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .chart-box {
     width: 100%;
     height: 235px;
+    animation: peel-spend-in var(--dur-base) var(--ease-out) both;
+  }
+
+  .chart-box :global(rect) {
+    transition:
+      y var(--dur-base) var(--ease-out),
+      height var(--dur-base) var(--ease-out),
+      fill var(--dur-fast) var(--ease-out),
+      opacity var(--dur-fast) var(--ease-out);
   }
 
   .hover-readout {
     font-size: 0.875rem;
     color: var(--text);
+    animation: peel-spend-in var(--dur-fast) var(--ease-out) both;
   }
 </style>

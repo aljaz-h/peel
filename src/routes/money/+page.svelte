@@ -41,6 +41,11 @@
   let importModalOpen = $state(false);
   let activeReceipt = $state<{ id: string; description: string } | null>(null);
   let receiptModalOpen = $state(false);
+  let enteringIds = $state<Set<string>>(new Set());
+  let exitingIds = $state<Set<string>>(new Set());
+  let hasHydratedRows = false;
+  let lastFilterKey = '';
+  let knownRowIds = new Set<string>();
 
   function openReceipt(id: string, description: string) {
     activeReceipt = { id, description };
@@ -64,7 +69,28 @@
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
-    items = data.initialPage.items;
+    const nextFilterKey = `${data.filters.type}|${data.filters.categoryId}|${data.filters.month}|${data.filters.q}`;
+    const incoming = data.initialPage.items;
+
+    // Only animate newly inserted or restored rows on the same filter view — never on initial load or filter switch
+    if (hasHydratedRows && nextFilterKey === lastFilterKey && !preferences.effectiveReducedMotion) {
+      const fresh = new Set<string>();
+      for (const row of incoming) {
+        if (!knownRowIds.has(row.id)) fresh.add(row.id);
+      }
+      if (fresh.size > 0 && fresh.size <= 5) {
+        enteringIds = fresh;
+        setTimeout(() => {
+          enteringIds = new Set();
+        }, 260);
+      }
+    }
+
+    hasHydratedRows = true;
+    lastFilterKey = nextFilterKey;
+    knownRowIds = new Set(incoming.map((r) => r.id));
+
+    items = incoming;
     nextCursor = data.initialPage.nextCursor;
     hasMore = data.initialPage.hasMore;
     filterType =
@@ -171,11 +197,32 @@
   async function removeTransaction(row: TransactionRow) {
     const res = await fetch(`/api/transactions/${row.id}`, { method: 'DELETE' });
     if (!res.ok) return;
+
+    const matchingIds = items
+      .filter((item) =>
+        row.transferGroupId
+          ? item.transferGroupId === row.transferGroupId
+          : item.id === row.id
+      )
+      .map((item) => item.id);
+
+    if (!preferences.effectiveReducedMotion && matchingIds.length > 0) {
+      exitingIds = new Set([...exitingIds, ...matchingIds]);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
     items = items.filter((item) =>
       row.transferGroupId
         ? item.transferGroupId !== row.transferGroupId
         : item.id !== row.id
     );
+    const nextExiting = new Set(exitingIds);
+    for (const id of matchingIds) {
+      nextExiting.delete(id);
+      knownRowIds.delete(id);
+    }
+    exitingIds = nextExiting;
+
     await invalidateAll();
     showUndoToast('Moved to Trash', async () => {
       await fetch(`/api/transactions/${row.id}/restore`, { method: 'POST' });
@@ -346,7 +393,10 @@
     {:else}
       <Table caption="Transactions list" columns={tableColumns}>
         {#each items as row (row.id)}
-          <tr>
+          <tr
+            class:tx-row--enter={enteringIds.has(row.id)}
+            class:tx-row--exit={exitingIds.has(row.id)}
+          >
             <td data-label="Date" class="cell-muted">
               {formatShortDate(row.date, preferences.locale)}
             </td>
@@ -763,5 +813,28 @@
     display: flex;
     justify-content: space-between;
     gap: 10px;
+  }
+
+  @keyframes tx-row-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  :global(tr.tx-row--enter) {
+    animation: tx-row-in var(--dur-base) var(--ease-out) both;
+  }
+
+  :global(tr.tx-row--exit) {
+    opacity: 0;
+    transform: translateX(-10px);
+    transition:
+      opacity var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
   }
 </style>

@@ -396,11 +396,32 @@
 </Dialog.Root>
 
 <style>
+  @keyframes peel-cmd-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes peel-cmd-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+  }
+
   :global(.peel-cmd-overlay) {
     position: fixed;
     inset: 0;
     z-index: 120;
     background-color: var(--scrim);
+    animation: peel-cmd-fade var(--dur-fast) var(--ease-out) both;
   }
 
   :global(.peel-cmd-content) {
@@ -420,6 +441,7 @@
     border-radius: var(--radius-card);
     padding: 18px;
     gap: 12px;
+    animation: peel-cmd-in var(--dur-fast) var(--ease-out) both;
   }
 
   .cmd-label {

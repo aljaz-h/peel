@@ -447,7 +447,7 @@
             ariaLabel="Theme"
             options={themeOptions}
             bind:value={theme}
-            onchange={(next) => preferences.applyThemeToDocument(next)}
+            onchange={(next) => preferences.applyThemeToDocument(next, true)}
           />
         </div>
 
@@ -465,6 +465,14 @@
           label="Blur amounts by default"
           description="Hide monetary amounts across screens until toggled off."
           bind:checked={blurAmounts}
+        />
+
+        <Switch
+          id="settings-reduce-motion"
+          label="Reduce motion"
+          description="Turn off sliding indicators, page transitions, and movement animations on this device."
+          checked={preferences.reduceMotion}
+          onchange={(v) => preferences.setReduceMotion(v)}
         />
 
         <Field
@@ -676,14 +684,17 @@
         aria-label="Expense categories"
         use:dndzone={{
           items: expenseCategories,
-          flipDurationMs: 180,
+          flipDurationMs: preferences.effectiveReducedMotion ? 0 : 180,
           dropTargetStyle: {}
         }}
         onconsider={handleDndConsider}
         onfinalize={(e) => void handleDndFinalize(e)}
       >
         {#each expenseCategories as cat (cat.id)}
-          <div class="item-row dnd-row" animate:flip={{ duration: 180 }}>
+          <div
+            class="item-row dnd-row"
+            animate:flip={{ duration: preferences.effectiveReducedMotion ? 0 : 180 }}
+          >
             <div class="dnd-row__left">
               <DotsSixVertical size={18} weight="bold" class="drag-icon" aria-hidden="true" />
               <span class="row-title">{cat.name}</span>

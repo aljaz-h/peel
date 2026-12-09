@@ -127,6 +127,17 @@
     white-space: nowrap;
   }
 
+  @keyframes peel-select-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
   :global(.peel-select-content) {
     z-index: 150;
     min-width: var(--bits-select-anchor-width);
@@ -137,6 +148,8 @@
     border: 1.5px solid var(--border);
     background-color: var(--card);
     color: var(--text);
+    transform-origin: top center;
+    animation: peel-select-in var(--dur-fast) var(--ease-out) both;
   }
 
   :global(.peel-select-viewport) {

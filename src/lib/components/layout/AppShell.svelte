@@ -17,7 +17,7 @@
   import Trash from 'phosphor-svelte/lib/Trash';
   import Wallet from 'phosphor-svelte/lib/Wallet';
   import type { Snippet } from 'svelte';
-  import { BrandLogo, Button, Modal, Switch } from '#lib/components/ui';
+  import { BrandLogo, Button, Modal, SlidingPill, Switch } from '#lib/components/ui';
   import {
     clearFinancialPageCaches,
     countOfflineTransactions,
@@ -35,6 +35,37 @@
   let moreOpen = $state(false);
   let logoutConfirmCount = $state(0);
   let loggingOut = $state(false);
+
+  let desktopNavEl = $state<HTMLElement | null>(null);
+  let mobileNavEl = $state<HTMLElement | null>(null);
+
+  // Mobile "More" bottom sheet drag-to-dismiss state
+  let sheetDragY = $state(0);
+  let sheetDragging = $state(false);
+  let sheetStartY = 0;
+
+  function onSheetPointerDown(e: PointerEvent) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    sheetDragging = true;
+    sheetStartY = e.clientY;
+    sheetDragY = 0;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+
+  function onSheetPointerMove(e: PointerEvent) {
+    if (!sheetDragging) return;
+    const dy = Math.max(0, e.clientY - sheetStartY);
+    sheetDragY = dy;
+  }
+
+  function onSheetPointerEnd() {
+    if (!sheetDragging) return;
+    sheetDragging = false;
+    if (sheetDragY > 84) {
+      moreOpen = false;
+    }
+    sheetDragY = 0;
+  }
 
   async function executeLogout() {
     loggingOut = true;
@@ -101,7 +132,12 @@
       <BrandLogo height={28} />
     </a>
 
-    <nav class="nav-pill" aria-label="Primary">
+    <nav bind:this={desktopNavEl} class="nav-pill" aria-label="Primary">
+      <SlidingPill
+        container={desktopNavEl}
+        activeSelector=".nav-pill__link--active"
+        activeKey={currentPath}
+      />
       {#each desktopNav as item (item.href)}
         <a
           href={item.href}
@@ -213,7 +249,12 @@
   </main>
 
   <!-- Phone 5-tab bottom navigation: Home, Money, Subs, Goals, More -->
-  <nav class="mobile-nav" aria-label="Mobile">
+  <nav bind:this={mobileNavEl} class="mobile-nav" aria-label="Mobile">
+    <SlidingPill
+      container={mobileNavEl}
+      activeSelector=".mobile-nav__item--active"
+      activeKey={`${currentPath}|${moreOpen}`}
+    />
     <a
       href="/"
       class="mobile-nav__item"
@@ -271,7 +312,24 @@
   </nav>
 </div>
 
-<Modal bind:open={moreOpen} title="More" maxWidth="420px">
+<Modal
+  bind:open={moreOpen}
+  title="More"
+  maxWidth="420px"
+  variant="sheet"
+  dragY={sheetDragY}
+  dragging={sheetDragging}
+>
+  <div
+    class="sheet-handle-zone"
+    onpointerdown={onSheetPointerDown}
+    onpointermove={onSheetPointerMove}
+    onpointerup={onSheetPointerEnd}
+    onpointercancel={onSheetPointerEnd}
+    aria-hidden="true"
+  >
+    <span class="sheet-handle-bar"></span>
+  </div>
   <div class="more-menu">
     <a href="/stats" class="more-link" onclick={() => (moreOpen = false)}>
       <ChartBar size={20} weight="bold" aria-hidden="true" />
@@ -361,6 +419,7 @@
     align-items: center;
     gap: 16px;
     padding: 20px 0 24px;
+    view-transition-name: peel-header;
   }
 
   .brand-link {
@@ -372,6 +431,7 @@
   }
 
   .nav-pill {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-self: center;
@@ -383,6 +443,8 @@
   }
 
   .nav-pill__link {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -394,8 +456,12 @@
     color: var(--muted);
     white-space: nowrap;
     transition:
-      background-color var(--dur-fast) var(--ease-out),
-      color var(--dur-fast) var(--ease-out);
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+  }
+
+  .nav-pill__link:active {
+    transform: scale(0.97);
   }
 
   .nav-pill__link:hover:not(.nav-pill__link--active) {
@@ -406,6 +472,10 @@
     background-color: var(--lime);
     color: var(--ink);
     font-weight: 600;
+  }
+
+  .nav-pill:global([data-sliding-ready='true']) .nav-pill__link--active {
+    background-color: transparent;
   }
 
   .header-actions {
@@ -432,7 +502,12 @@
     white-space: nowrap;
     transition:
       background-color var(--dur-fast) var(--ease-out),
-      color var(--dur-fast) var(--ease-out);
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+  }
+
+  .header-btn:active {
+    transform: scale(0.96);
   }
 
   .header-btn:hover {
@@ -453,6 +528,11 @@
   .shell-main {
     flex: 1 1 auto;
     padding-bottom: 48px;
+    view-transition-name: peel-main;
+  }
+
+  .sheet-handle-zone {
+    display: none;
   }
 
   .shell-main:focus {
@@ -515,6 +595,23 @@
       justify-content: space-between;
       gap: 12px;
       padding: 14px 0 18px;
+      view-transition-name: peel-header;
+    }
+
+    .sheet-handle-zone {
+      display: flex;
+      justify-content: center;
+      padding: 4px 0 14px;
+      margin-top: -10px;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .sheet-handle-bar {
+      width: 40px;
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background-color: var(--border-strong);
     }
 
     .mobile-header__actions {
@@ -539,9 +636,12 @@
       border-radius: var(--radius-pill);
       background-color: var(--card);
       border: 1px solid var(--border);
+      view-transition-name: peel-bottom-nav;
     }
 
     .mobile-nav__item {
+      position: relative;
+      z-index: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -556,11 +656,22 @@
       font-size: 0.72rem;
       font-weight: 600;
       cursor: pointer;
+      transition:
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+
+    .mobile-nav__item:active {
+      transform: scale(0.95);
     }
 
     .mobile-nav__item--active {
       background-color: var(--lime);
       color: var(--ink);
+    }
+
+    .mobile-nav:global([data-sliding-ready='true']) .mobile-nav__item--active {
+      background-color: transparent;
     }
   }
 </style>

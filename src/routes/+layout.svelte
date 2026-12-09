@@ -3,7 +3,7 @@
   import '#lib/styles/tokens.css';
   import '#lib/styles/base.css';
 
-  import { invalidateAll } from '$app/navigation';
+  import { invalidateAll, onNavigate } from '$app/navigation';
   import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
@@ -27,6 +27,21 @@
 
   $effect(() => {
     preferences.hydrate(data.settings);
+  });
+
+  // Smooth route transitions using View Transitions API (navbar stays still, skipped with reduced motion)
+  onNavigate((navigation) => {
+    if (typeof document === 'undefined' || !('startViewTransition' in document)) return;
+    if (preferences.effectiveReducedMotion) return;
+    if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+
+    return new Promise((resolve) => {
+      const vt = document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+      vt.finished.catch(() => {});
+    });
   });
 
   async function syncOffline() {

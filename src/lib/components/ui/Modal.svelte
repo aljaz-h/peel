@@ -7,6 +7,9 @@
     title: string;
     description?: string;
     maxWidth?: string;
+    variant?: 'dialog' | 'sheet';
+    dragY?: number;
+    dragging?: boolean;
     onOpenChange?: (open: boolean) => void;
     children: Snippet;
   }
@@ -16,6 +19,9 @@
     title,
     description,
     maxWidth = '540px',
+    variant = 'dialog',
+    dragY = 0,
+    dragging = false,
     onOpenChange,
     children
   }: Props = $props();
@@ -29,7 +35,12 @@
 >
   <Dialog.Portal>
     <Dialog.Overlay class="peel-modal-overlay" />
-    <Dialog.Content class="peel-modal-content" style="max-width: {maxWidth};">
+    <Dialog.Content
+      class="peel-modal-content {variant === 'sheet' ? 'peel-modal-content--sheet' : ''} {dragging
+        ? 'peel-modal-content--dragging'
+        : ''}"
+      style="max-width: {maxWidth}; --sheet-drag-y: {dragY}px;"
+    >
       <div class="peel-modal-header">
         <div>
           <Dialog.Title class="peel-modal-title">{title}</Dialog.Title>
@@ -49,11 +60,43 @@
 </Dialog.Root>
 
 <style>
+  @keyframes peel-overlay-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes peel-dialog-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -48%) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+
+  @keyframes peel-sheet-in {
+    from {
+      opacity: 0.4;
+      transform: translate3d(0, 100%, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
   :global(.peel-modal-overlay) {
     position: fixed;
     inset: 0;
     z-index: 100;
     background-color: var(--scrim);
+    animation: peel-overlay-in var(--dur-fast) var(--ease-out) both;
   }
 
   :global(.peel-modal-content) {
@@ -70,6 +113,30 @@
     border: 1.5px solid var(--border-subtle);
     border-radius: var(--radius-card);
     padding: var(--pad-card);
+    animation: peel-dialog-in var(--dur-base) var(--ease-out) both;
+  }
+
+  @media (max-width: 720px) {
+    :global(.peel-modal-content--sheet) {
+      top: auto;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      max-width: 100% !important;
+      max-height: 85dvh;
+      border-radius: 28px 28px 0 0;
+      border-bottom: 0;
+      padding-bottom: calc(var(--pad-card) + env(safe-area-inset-bottom, 0px));
+      transform: translate3d(0, var(--sheet-drag-y, 0px), 0);
+      transition: transform var(--dur-sheet) var(--ease-spring);
+      animation: peel-sheet-in var(--dur-sheet) var(--ease-spring) both;
+    }
+
+    :global(.peel-modal-content--sheet.peel-modal-content--dragging) {
+      transition: none;
+      animation: none;
+    }
   }
 
   .peel-modal-header {
@@ -105,10 +172,17 @@
     font-size: 0.9375rem;
     font-weight: 600;
     cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
   }
 
   :global(.peel-modal-close:hover) {
     background-color: var(--raised-hover);
+  }
+
+  :global(.peel-modal-close:active) {
+    transform: scale(0.97);
   }
 
   .peel-modal-body {
