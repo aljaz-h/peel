@@ -31,7 +31,7 @@
         minimumFractionDigits: 0,
         maximumFractionDigits: 0
       }}
-      respectMotionPreference={true}
+      respectMotionPreference={false}
       animated={!preferences.effectiveReducedMotion}
     /><span class="hero-cents">.{fracStr}</span>
   </span>

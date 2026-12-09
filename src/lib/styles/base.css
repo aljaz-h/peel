@@ -200,31 +200,7 @@ html.theme-transitioning .field__input {
   mix-blend-mode: normal;
 }
 
-/* Reduced motion: OS preference OR explicit Settings override */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-fast: 0ms;
-    --dur-base: 0ms;
-    --dur-slow: 0ms;
-    --dur-sheet: 0ms;
-  }
-
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
-
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
-
+/* Reduced motion: controlled explicitly by Settings -> Reduce motion */
 :root[data-reduce-motion='true'] {
   --dur-fast: 0ms;
   --dur-base: 0ms;

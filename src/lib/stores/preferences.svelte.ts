@@ -52,7 +52,7 @@ class PreferencesStore {
   }
 
   get effectiveReducedMotion(): boolean {
-    return this.reduceMotion || this.systemPrefersReducedMotion;
+    return this.reduceMotion;
   }
 
   applyReduceMotionToDocument(next: boolean) {
