@@ -213,12 +213,13 @@
         {#each stats.coords as c, i (c.pt.date)}
           {@const isNeg = c.pt.balanceCents < 0}
           {@const isActive = hoveredIdx === i}
-          {@const maxLabels = Math.max(4, Math.floor(plotW / 76))}
+          {@const maxLabels = Math.max(3, Math.floor(plotW / 80))}
+          {@const step = Math.max(1, Math.ceil(stats.coords.length / maxLabels))}
           {@const showLabel =
             stats.coords.length <= maxLabels ||
             i === 0 ||
             i === stats.coords.length - 1 ||
-            i % Math.ceil(stats.coords.length / maxLabels) === 0}
+            (i % step === 0 && i < stats.coords.length - 1 && stats.coords.length - 1 - i >= step / 2)}
 
           {#if isActive}
             <line

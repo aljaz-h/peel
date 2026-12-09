@@ -22,11 +22,14 @@
           ? ''
           : preferences.blurAmounts
             ? '•••'
-            : formatCents(b.spentCents, {
-                currencyCode: preferences.currencyCode,
-                locale: preferences.locale,
-                hideWholeDecimals: true
-              })
+            : formatCents(
+                Math.abs(b.spentCents) >= 10000 ? Math.round(b.spentCents / 100) * 100 : b.spentCents,
+                {
+                  currencyCode: preferences.currencyCode,
+                  locale: preferences.locale,
+                  hideWholeDecimals: true
+                }
+              )
     }))
   );
 

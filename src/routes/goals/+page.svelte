@@ -501,14 +501,16 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  :global(:root[data-width='wide']) .goals-grid,
-  :global(:root[data-width='full']) .goals-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+  @media (min-width: 961px) {
+    :global(:root[data-width='wide']) .goals-grid,
+    :global(:root[data-width='full']) .goals-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
 
-  :global(:root[data-width='wide']) .goals-grid--even,
-  :global(:root[data-width='full']) .goals-grid--even {
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    :global(:root[data-width='wide']) .goals-grid--even,
+    :global(:root[data-width='full']) .goals-grid--even {
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    }
   }
 
   .goal-card {
