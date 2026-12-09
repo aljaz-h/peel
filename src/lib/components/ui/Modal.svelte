@@ -25,22 +25,69 @@
     onOpenChange,
     children
   }: Props = $props();
+
+  let internalDragY = $state(0);
+  let internalDragging = $state(false);
+  let dragStartY = 0;
+
+  const effectiveDragY = $derived(dragging ? dragY : internalDragY);
+  const effectiveDragging = $derived(dragging || internalDragging);
+
+  function onHandlePointerDown(e: PointerEvent) {
+    if (variant !== 'sheet') return;
+    internalDragging = true;
+    dragStartY = e.clientY;
+    internalDragY = 0;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onHandlePointerMove(e: PointerEvent) {
+    if (!internalDragging) return;
+    internalDragY = Math.max(0, e.clientY - dragStartY);
+  }
+
+  function onHandlePointerUp() {
+    if (!internalDragging) return;
+    const shouldClose = internalDragY > 90;
+    internalDragging = false;
+    internalDragY = 0;
+    if (shouldClose) {
+      open = false;
+      onOpenChange?.(false);
+    }
+  }
 </script>
 
 <Dialog.Root
   bind:open
   onOpenChange={(next) => {
+    if (!next) {
+      internalDragging = false;
+      internalDragY = 0;
+    }
     onOpenChange?.(next);
   }}
 >
   <Dialog.Portal>
     <Dialog.Overlay class="peel-modal-overlay" />
     <Dialog.Content
-      class="peel-modal-content {variant === 'sheet' ? 'peel-modal-content--sheet' : ''} {dragging
+      class="peel-modal-content {variant === 'sheet' ? 'peel-modal-content--sheet' : ''} {effectiveDragging
         ? 'peel-modal-content--dragging'
         : ''}"
-      style="max-width: {maxWidth}; --sheet-drag-y: {dragY}px;"
+      style="max-width: {maxWidth}; --sheet-drag-y: {effectiveDragY}px;"
     >
+      {#if variant === 'sheet'}
+        <div
+          class="peel-sheet-handle"
+          role="presentation"
+          onpointerdown={onHandlePointerDown}
+          onpointermove={onHandlePointerMove}
+          onpointerup={onHandlePointerUp}
+          onpointercancel={onHandlePointerUp}
+        >
+          <span class="peel-sheet-handle__bar" aria-hidden="true"></span>
+        </div>
+      {/if}
       <div class="peel-modal-header">
         <div>
           <Dialog.Title class="peel-modal-title">{title}</Dialog.Title>
@@ -116,7 +163,27 @@
     animation: peel-dialog-in var(--dur-base) var(--ease-out) both;
   }
 
-  @media (max-width: 720px) {
+  .peel-sheet-handle {
+    display: none;
+  }
+
+  @media (max-width: 767px) {
+    .peel-sheet-handle {
+      display: flex;
+      justify-content: center;
+      padding: 2px 0 12px;
+      margin-top: -10px;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .peel-sheet-handle__bar {
+      width: 40px;
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background-color: var(--border-strong);
+    }
+
     :global(.peel-modal-content--sheet) {
       top: auto;
       left: 0;

@@ -348,9 +348,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
+    width: 44px;
     height: var(--tap-min);
-    margin-inline-end: 4px;
+    margin-inline-end: 2px;
     border: 0;
     border-radius: var(--radius-pill);
     background: transparent;
@@ -390,16 +390,25 @@
     white-space: nowrap;
   }
 
-  @media (max-width: 560px) {
+  @media (max-width: 767px) {
+    .fav-bar,
     .fav-bar--compact {
       flex-wrap: nowrap;
       overflow-x: auto;
+      scroll-snap-type: x proximity;
       padding-bottom: 4px;
-      scrollbar-width: thin;
+      scrollbar-width: none;
     }
 
+    .fav-bar::-webkit-scrollbar,
+    .fav-bar--compact::-webkit-scrollbar {
+      display: none;
+    }
+
+    .fav-bar > *,
     .fav-bar--compact > * {
       flex-shrink: 0;
+      scroll-snap-align: start;
     }
   }
 

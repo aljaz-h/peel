@@ -44,6 +44,7 @@
   let moveDate = $state('');
   let cushionConfirmRule = $state<EnrichedRecurringRule | null>(null);
   let cushionBusyId = $state<string | null>(null);
+  let phoneSheetRule = $state<EnrichedRecurringRule | null>(null);
 
   const cushionEligibleRules = $derived(
     data.rules.filter(
@@ -466,6 +467,56 @@
         {/snippet}
       </EmptyState>
     {:else}
+      <!-- Phone compact 64px rows (< 768px) -->
+      <div class="subs-phone-list subs-phone-only" aria-label="Subscriptions and bills">
+        {#each filteredRules as rule (rule.id)}
+          {@const badge = statusBadge(rule)}
+          <button
+            type="button"
+            class="compact-row"
+            onclick={() => (phoneSheetRule = rule)}
+          >
+            <span
+              class="compact-row__dot"
+              class:compact-row__dot--lime={rule.kind === 'income' || badge.tone === 'lime'}
+              class:compact-row__dot--coral={badge.tone === 'coral'}
+              class:compact-row__dot--sky={badge.tone === 'sky'}
+              aria-hidden="true"
+            >
+              {rule.name.slice(0, 1).toUpperCase()}
+            </span>
+            <span class="compact-row__mid">
+              <span class="compact-row__name">{rule.name}</span>
+              <span class="compact-row__sub">
+                {#if rule.nextOccurrence}
+                  {formatShortDate(rule.nextOccurrence.effectiveDueDate, preferences.locale)}
+                {:else}
+                  No upcoming date
+                {/if}
+                · {freqLabel(rule.frequency)}
+                {#if badge.label !== 'Active'}
+                  · {badge.label}
+                {/if}
+              </span>
+            </span>
+            <span
+              class="compact-row__amt tabular-nums"
+              class:compact-row__amt--income={rule.kind === 'income'}
+            >
+              <MoneyAmount
+                cents={rule.kind === 'income' ? rule.amountCents : -rule.amountCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                showSign={rule.kind === 'income'}
+                blurred={preferences.blurAmounts}
+              />
+            </span>
+          </button>
+        {/each}
+      </div>
+
+      <!-- Desktop table (>= 768px unchanged) -->
+      <div class="subs-desktop-only">
       <Table caption="Subscriptions, bills, and recurring income" columns={tableColumns}>
         {#each filteredRules as rule (rule.id)}
           {@const badge = statusBadge(rule)}
@@ -582,6 +633,7 @@
           </tr>
         {/each}
       </Table>
+      </div>
     {/if}
   </section>
 
@@ -732,9 +784,131 @@
       Settings → Notifications
     </Button>
   </section>
+  <!-- Floating + button on phone above bottom bar -->
+  <button
+    type="button"
+    class="subs-phone-fab subs-phone-only"
+    aria-label="Add subscription"
+    onclick={() => openNew('subscription')}
+  >
+    <Plus size={24} weight="bold" aria-hidden="true" />
+  </button>
 </div>
 
-<!-- Confirm enabling bill cushion (shows Safe-to-spend impact before confirming) -->
+<!-- Phone Recurring Detail Bottom Sheet -->
+<Modal
+  open={phoneSheetRule !== null}
+  onOpenChange={(open) => {
+    if (!open) phoneSheetRule = null;
+  }}
+  title={phoneSheetRule?.name ?? 'Recurring'}
+  variant="sheet"
+  maxWidth="480px"
+>
+  {#if phoneSheetRule}
+    {@const rule = phoneSheetRule}
+    {@const badge = statusBadge(rule)}
+    {@const history = data.historyByRule[rule.id] ?? []}
+    <div class="subs-sheet">
+      <p class="subs-sheet__amt font-display tabular-nums">
+        <MoneyAmount
+          cents={rule.kind === 'income' ? rule.amountCents : -rule.amountCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          showSign={rule.kind === 'income'}
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <div class="subs-sheet__meta">
+        <span>{freqLabel(rule.frequency)}</span>
+        <span>·</span>
+        <span>{badge.label}</span>
+        {#if rule.nextOccurrence}
+          <span>·</span>
+          <span>Next {formatShortDate(rule.nextOccurrence.effectiveDueDate, preferences.locale)}</span>
+        {/if}
+      </div>
+
+      <div class="subs-sheet__actions">
+        {#if rule.nextOccurrence}
+          <Button
+            variant="primary"
+            fullWidth
+            onclick={() => {
+              const target = rule;
+              phoneSheetRule = null;
+              void markPaid(target);
+            }}
+          >
+            <Check size={16} weight="bold" aria-hidden="true" />
+            <span>{rule.kind === 'income' ? 'Mark received' : 'Mark paid'}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            fullWidth
+            onclick={() => {
+              const target = rule;
+              phoneSheetRule = null;
+              moveModalRule = target;
+              moveDate = target.nextOccurrence?.effectiveDueDate ?? data.today;
+            }}
+          >
+            <CalendarBlank size={16} weight="bold" aria-hidden="true" />
+            <span>Move date</span>
+          </Button>
+        {/if}
+
+        {#if history.length > 0}
+          <Button
+            variant="secondary"
+            fullWidth
+            onclick={() => {
+              const target = rule;
+              phoneSheetRule = null;
+              historyModalRule = target;
+            }}
+          >
+            <ClockCounterClockwise size={16} weight="bold" aria-hidden="true" />
+            <span>Price history</span>
+          </Button>
+        {/if}
+
+        <Button
+          variant="secondary"
+          fullWidth
+          onclick={() => {
+            const target = rule;
+            phoneSheetRule = null;
+            openEdit(target);
+          }}
+        >
+          <PencilSimple size={16} weight="bold" aria-hidden="true" />
+          <span>Edit</span>
+        </Button>
+
+        <form
+          method="POST"
+          action="?/deleteRule"
+          use:enhance={() => {
+            return async ({ result, update }) => {
+              await update();
+              if (result.type === 'success') {
+                phoneSheetRule = null;
+                showToast('Recurring item removed');
+              }
+            };
+          }}
+        >
+          <input type="hidden" name="id" value={rule.id} />
+          <Button type="submit" variant="danger" fullWidth>
+            <Trash size={16} weight="bold" aria-hidden="true" />
+            <span>Delete</span>
+          </Button>
+        </form>
+      </div>
+    </div>
+  {/if}
+</Modal>
 <Modal
   open={cushionConfirmRule !== null}
   onOpenChange={(open) => {
@@ -1275,6 +1449,194 @@
 
   .history-change {
     font-size: 0.9375rem;
+  }
+
+  .subs-phone-only {
+    display: none;
+  }
+
+  .subs-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .subs-sheet__amt {
+    font-size: 2rem;
+    line-height: 1.1;
+  }
+
+  .subs-sheet__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .subs-sheet__actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  @media (max-width: 767px) {
+    .subs-desktop-only {
+      display: none !important;
+    }
+
+    .subs-phone-only {
+      display: flex;
+    }
+
+    .kpi-grid {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      gap: 10px;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .kpi-grid::-webkit-scrollbar {
+      display: none;
+    }
+
+    .kpi-card {
+      flex: 0 0 64%;
+      min-width: 175px;
+      max-height: 112px;
+      padding: 14px 16px;
+      gap: 4px;
+      scroll-snap-align: start;
+      border-radius: 20px;
+    }
+
+    .kpi-value {
+      font-size: 1.45rem;
+      line-height: 1.1;
+    }
+
+    .list-card {
+      padding: 14px;
+      gap: 12px;
+      border-radius: 22px;
+    }
+
+    .subs-phone-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .compact-row {
+      width: 100%;
+      min-height: 64px;
+      padding: 10px 14px;
+      border: 0;
+      border-radius: var(--radius-row);
+      background-color: var(--raised);
+      color: var(--text);
+      text-align: start;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+
+    .compact-row:active {
+      background-color: var(--raised-hover);
+    }
+
+    .compact-row__dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-pill);
+      background-color: var(--card);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.875rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .compact-row__dot--lime {
+      background-color: var(--lime);
+      border-color: transparent;
+      color: var(--ink);
+    }
+
+    .compact-row__dot--coral {
+      background-color: var(--coral);
+      border-color: transparent;
+      color: var(--ink);
+    }
+
+    .compact-row__dot--sky {
+      background-color: var(--sky);
+      border-color: transparent;
+      color: var(--ink);
+    }
+
+    .compact-row__mid {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .compact-row__name {
+      font-size: 0.9375rem;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .compact-row__sub {
+      font-size: 0.8125rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .compact-row__amt {
+      font-size: 0.9375rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .compact-row__amt--income {
+      color: var(--lime);
+    }
+
+    :global(:root[data-theme='light']) .compact-row__amt--income {
+      color: var(--text);
+    }
+
+    .subs-phone-fab {
+      position: fixed;
+      right: calc(16px + env(safe-area-inset-right, 0px));
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      z-index: 55;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 56px;
+      height: 56px;
+      border: 0;
+      border-radius: var(--radius-pill);
+      background-color: var(--lime);
+      color: var(--ink);
+      cursor: pointer;
+    }
   }
 
   @media (max-width: 900px) {

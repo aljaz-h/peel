@@ -22,6 +22,7 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
       : 'all';
 
   const categoryId = url.searchParams.get('categoryId') || null;
+  const accountId = url.searchParams.get('accountId') || null;
   const monthParam = url.searchParams.get('month');
   const month = monthParam === 'all' ? null : monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : currentMonth;
   const q = url.searchParams.get('q')?.trim() || null;
@@ -34,6 +35,7 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
   const page = listTransactionsPage(handle, ownerId, {
     type,
     categoryId,
+    accountId,
     month,
     q,
     limit: 30
@@ -56,6 +58,7 @@ export const load: PageServerLoad = async ({ locals, url, parent }) => {
     filters: {
       type,
       categoryId: categoryId ?? '',
+      accountId: accountId ?? '',
       month: month ?? 'all',
       q: q ?? ''
     }

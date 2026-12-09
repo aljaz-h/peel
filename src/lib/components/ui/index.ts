@@ -9,6 +9,7 @@ export { default as Progress } from './Progress.svelte';
 export { default as SegmentedControl } from './SegmentedControl.svelte';
 export { default as Select } from './Select.svelte';
 export { default as SlidingPill } from './SlidingPill.svelte';
+export { default as SwipeRow } from './SwipeRow.svelte';
 export { default as Switch } from './Switch.svelte';
 export { default as Table } from './Table.svelte';
 export { default as TickBar } from './TickBar.svelte';

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import CaretRight from 'phosphor-svelte/lib/CaretRight';
   import Confetti from 'phosphor-svelte/lib/Confetti';
   import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
   import Plus from 'phosphor-svelte/lib/Plus';
@@ -46,6 +47,7 @@
   let contribAmount = $state('');
   let contribSourceAccount = $state('');
   let celebratedGoalName = $state<string | null>(null);
+  let phoneSheetGoal = $state<GoalWithDetails | null>(null);
 
   const accountOptions = $derived(
     data.accounts.map((a) => ({
@@ -168,10 +170,51 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <p class="reorder-hint">Drag cards or press Space + Arrow keys to reorder goals.</p>
+    <!-- Phone compact goal rows (< 768px) -->
+    <div class="peel-card goals-phone-card goals-phone-only" aria-label="Savings goals">
+      {#each goalList as goal (goal.id)}
+        <button
+          type="button"
+          class="goal-compact-row"
+          onclick={() => (phoneSheetGoal = goal)}
+        >
+          <span class="goal-compact-row__pct tabular-nums">{goal.percent}%</span>
+          <span class="goal-compact-row__mid">
+            <span class="goal-compact-row__top">
+              <span class="goal-compact-row__name">{goal.name}</span>
+              <span class="goal-compact-row__saved tabular-nums">
+                <MoneyAmount
+                  cents={goal.savedCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  hideWholeDecimals
+                  blurred={preferences.blurAmounts}
+                />
+              </span>
+            </span>
+            <span class="goal-compact-row__sub">
+              of
+              <MoneyAmount
+                cents={goal.targetCents}
+                currencyCode={preferences.currencyCode}
+                locale={preferences.locale}
+                hideWholeDecimals
+                blurred={preferences.blurAmounts}
+              />
+              · {formatDeadline(goal.targetDate)}
+            </span>
+            <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
+          </span>
+          <CaretRight size={16} weight="bold" class="goal-compact-row__chev" aria-hidden="true" />
+        </button>
+      {/each}
+    </div>
+
+    <!-- Desktop grid (>= 768px unchanged) -->
+    <p class="reorder-hint goals-desktop-only">Drag cards or press Space + Arrow keys to reorder goals.</p>
 
     <div
-      class="goals-grid"
+      class="goals-grid goals-desktop-only"
       class:goals-grid--even={goalList.length === 2 || goalList.length === 4}
       aria-label="Savings goals"
       use:dndzone={{
@@ -244,9 +287,78 @@
       {/each}
     </div>
   {/if}
+  <!-- Floating + button on phone above bottom bar -->
+  <button
+    type="button"
+    class="goals-phone-fab goals-phone-only"
+    aria-label="New goal"
+    onclick={() => openNewGoal()}
+  >
+    <Plus size={24} weight="bold" aria-hidden="true" />
+  </button>
 </div>
 
-<!-- Create / Edit Goal Modal -->
+<!-- Phone Goal Detail Bottom Sheet -->
+<Modal
+  open={phoneSheetGoal !== null}
+  onOpenChange={(open) => {
+    if (!open) phoneSheetGoal = null;
+  }}
+  title={phoneSheetGoal?.name ?? 'Goal'}
+  variant="sheet"
+  maxWidth="480px"
+>
+  {#if phoneSheetGoal}
+    {@const g = phoneSheetGoal}
+    <div class="goal-sheet">
+      <p class="goal-sheet__amt font-display tabular-nums">
+        <MoneyAmount
+          cents={g.savedCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          hideWholeDecimals
+          blurred={preferences.blurAmounts}
+        />
+      </p>
+      <p class="muted">
+        of
+        <MoneyAmount
+          cents={g.targetCents}
+          currencyCode={preferences.currencyCode}
+          locale={preferences.locale}
+          hideWholeDecimals
+          blurred={preferences.blurAmounts}
+        />
+        ({g.percent}%) · {g.accountName} · {formatDeadline(g.targetDate)}
+      </p>
+      <Progress value={g.savedCents} max={g.targetCents} label="{g.name} progress" />
+      <div class="goal-sheet__actions">
+        <Button
+          variant="primary"
+          fullWidth
+          onclick={() => {
+            const target = g;
+            phoneSheetGoal = null;
+            openContribute(target);
+          }}
+        >
+          + Add money / Withdraw
+        </Button>
+        <Button
+          variant="secondary"
+          fullWidth
+          onclick={() => {
+            const target = g;
+            phoneSheetGoal = null;
+            openEditGoal(target);
+          }}
+        >
+          Edit goal
+        </Button>
+      </div>
+    </div>
+  {/if}
+</Modal>
 <Modal
   bind:open={editModalOpen}
   title={editing ? `Edit ${editing.name}` : 'New goal'}
@@ -596,6 +708,139 @@
     color: var(--coral-text);
     font-size: 0.875rem;
     font-weight: 600;
+  }
+
+  .goals-phone-only {
+    display: none;
+  }
+
+  .goal-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .goal-sheet__amt {
+    font-size: 2rem;
+    line-height: 1.1;
+  }
+
+  .goal-sheet__actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  @media (max-width: 767px) {
+    .goals-desktop-only {
+      display: none !important;
+    }
+
+    .goals-phone-only {
+      display: flex;
+    }
+
+    .goals-phone-card {
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px;
+      border-radius: 22px;
+    }
+
+    .goal-compact-row {
+      width: 100%;
+      min-height: 70px;
+      padding: 12px 14px;
+      border: 0;
+      border-radius: var(--radius-row);
+      background-color: var(--raised);
+      color: var(--text);
+      text-align: start;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+
+    .goal-compact-row:active {
+      background-color: var(--raised-hover);
+    }
+
+    .goal-compact-row__pct {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 42px;
+      height: 42px;
+      border-radius: var(--radius-pill);
+      background-color: var(--card);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.75rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .goal-compact-row__mid {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .goal-compact-row__top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .goal-compact-row__name {
+      font-size: 0.9375rem;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .goal-compact-row__saved {
+      font-size: 0.9375rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .goal-compact-row__sub {
+      font-size: 0.75rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .goal-compact-row :global(.goal-compact-row__chev) {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .goals-phone-fab {
+      position: fixed;
+      right: calc(16px + env(safe-area-inset-right, 0px));
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      z-index: 55;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 56px;
+      height: 56px;
+      border: 0;
+      border-radius: var(--radius-pill);
+      background-color: var(--lime);
+      color: var(--ink);
+      cursor: pointer;
+    }
   }
 
   @media (max-width: 960px) {

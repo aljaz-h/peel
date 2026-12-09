@@ -57,6 +57,9 @@
     gap: 12px;
   }
   .widget-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     font-size: 0.875rem;
     color: var(--muted);
   }
@@ -77,7 +80,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 12px;
+    min-height: 58px;
+    padding: 10px 14px;
     border-radius: var(--radius-row);
     background-color: var(--raised);
   }
