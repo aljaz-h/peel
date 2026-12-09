@@ -1,5 +1,6 @@
 services:
   peel:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: Dockerfile
@@ -15,6 +16,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       DATABASE_PATH: /data/peel.db
+      BODY_SIZE_LIMIT: 125829120
       ORIGIN: ${ORIGIN:-http://localhost:3000}
       SECURE_COOKIES: ${SECURE_COOKIES:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}

@@ -8,7 +8,7 @@
   import Trash from 'phosphor-svelte/lib/Trash';
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
   import { flip } from 'svelte/animate';
-  import { APP_NAME, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+  import { APP_NAME, APP_VERSION, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
   import SecuritySettingsCard from '#lib/components/features/SecuritySettingsCard.svelte';
   import { formatShortDate } from '#lib/domain/dates';
   import { parseMoneyToCents } from '#lib/domain/money';
@@ -417,6 +417,7 @@
 <div class="settings">
   <div class="page-head">
     <h1>Settings</h1>
+    <span class="muted" style="font-size: 0.8125rem;">{APP_NAME} v{APP_VERSION}</span>
   </div>
 
   <div class="settings-grid">

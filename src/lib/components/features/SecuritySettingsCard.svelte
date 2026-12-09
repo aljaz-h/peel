@@ -334,7 +334,12 @@
 
     <div class="qr-box">
       <div class="qr-svg" aria-label="Authenticator QR code">
-        {@html setupQrSvg}
+        <img
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(setupQrSvg)}`}
+          alt="Scan with your authenticator app"
+          width="180"
+          height="180"
+        />
       </div>
       <code class="qr-secret">{setupSecret}</code>
     </div>

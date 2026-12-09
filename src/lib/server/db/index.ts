@@ -230,6 +230,22 @@ export function getDb(): PeelDb {
   return getDbHandle().db;
 }
 
+export function closeCachedDbSafely(): void {
+  if (!cachedHandle) return;
+  try {
+    cachedHandle.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+  } catch {
+    // ignore checkpoint errors if readonly/closing
+  }
+  try {
+    cachedHandle.sqlite.close();
+  } catch {
+    // ignore close errors
+  }
+  cachedHandle = null;
+  cachedPath = null;
+}
+
 export function closeDb(): void {
   if (cachedHandle) {
     cachedHandle.sqlite.close();

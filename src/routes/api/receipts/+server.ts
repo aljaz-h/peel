@@ -6,6 +6,10 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
   const ownerId = locals.user!.id;
+  const contentLen = Number.parseInt(request.headers.get('content-length') ?? '0', 10);
+  if (Number.isFinite(contentLen) && contentLen > 12 * 1024 * 1024) {
+    return json({ error: 'Receipt upload exceeds 10 MB limit.' }, { status: 413 });
+  }
   let formData: FormData;
   try {
     formData = await request.formData();

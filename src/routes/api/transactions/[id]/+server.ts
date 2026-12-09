@@ -12,7 +12,19 @@ const UpdateTxSchema = z.object({
   description: z.string().trim().min(1).max(200),
   categoryId: z.string().nullable(),
   accountId: z.string().min(1),
-  notes: z.string().max(500).nullable().optional()
+  notes: z.string().max(500).nullable().optional(),
+  splits: z
+    .array(
+      z.object({
+        categoryId: z.string().nullable(),
+        amountCents: z.number().int().positive(),
+        note: z.string().max(200).nullable().optional()
+      })
+    )
+    .min(2)
+    .max(20)
+    .nullable()
+    .optional()
 });
 
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {

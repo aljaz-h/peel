@@ -34,6 +34,10 @@ function computeImportHash(
 
 export const POST: RequestHandler = async ({ locals, request }) => {
   const ownerId = locals.user!.id;
+  const contentLen = Number.parseInt(request.headers.get('content-length') ?? '0', 10);
+  if (Number.isFinite(contentLen) && contentLen > 15 * 1024 * 1024) {
+    return json({ error: 'CSV import payload exceeds 15 MB limit.' }, { status: 413 });
+  }
   let body: unknown;
   try {
     body = await request.json();

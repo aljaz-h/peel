@@ -182,9 +182,27 @@ export async function deliverSingleWebhook(
     ...formatted.extraHeaders
   };
 
-  if (webhook.secretEnc && getEnv().secretsKeyHex) {
-    const secret = decryptSecret(webhook.secretEnc);
-    headers['x-peel-signature'] = signWebhookPayload(secret, timestampSec, formatted.body);
+  if (webhook.secretEnc) {
+    if (!getEnv().secretsKeyHex) {
+      return {
+        ok: false,
+        attempts: 0,
+        httpStatus: null,
+        error: 'SECRETS_KEY is not configured — cannot decrypt webhook signing secret.'
+      };
+    }
+    try {
+      const secret = decryptSecret(webhook.secretEnc);
+      headers['x-peel-signature'] = signWebhookPayload(secret, timestampSec, formatted.body);
+    } catch {
+      return {
+        ok: false,
+        attempts: 0,
+        httpStatus: null,
+        error:
+          'Could not decrypt webhook signing secret — check SECRETS_KEY or re-save this webhook.'
+      };
+    }
   }
 
   let lastStatus: number | null = null;

@@ -1,4 +1,5 @@
 export const APP_NAME = 'Peel' as const;
+export const APP_VERSION = '0.8.0' as const;
 
 export const SESSION_COOKIE_NAME = 'peel_session' as const;
 export const SESSION_SHORT_MS = 1000 * 60 * 60 * 24; // 24 hours

@@ -26,7 +26,7 @@
   async function markBillPaid(ruleId: string, originalDueDate: string, name: string) {
     payingKey = `${ruleId}:${originalDueDate}`;
     try {
-      const res = await fetch(`/api/recurring/${ruleId}/pay`, {
+      const res = await fetch(`/api/recurring/${ruleId}/mark-paid`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ originalDueDate, paidDate: today })

@@ -7,6 +7,7 @@ export interface EditableTransaction {
   categoryId: string | null;
   accountId: string;
   notes: string | null;
+  splits?: Array<{ categoryId: string | null; amountCents: number }>;
 }
 
 export interface PrefillTransaction {

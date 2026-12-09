@@ -15,3 +15,11 @@
   - **API tokens & REST API v1**: Scoped (`read`, `add entries`), expiring, revocable, shown once, stored SHA-256 hashed; documented endpoints for balances, safe to spend, transactions, bills, goals, and adding a transaction.
   - **MCP server**: Official `@modelcontextprotocol/sdk` stateless Streamable HTTP (2026-07-28 spec), off by default, bearer token auth, strict `Origin` validation, read-only tools by default + optional `add_transaction` scope with undo, no delete/settings/backup/security tools, paginated outputs, access log, and prompt-injection data framing.
   - **Extras**: Private revocable `.ics` calendar feed of bills & paydays (amounts hidden by default), scheduled encrypted backups with retention and failure alerts.
+- **Batch 8 — Hardening** *(No new features)*:
+  - **Security**: Full route/API auth & ownership audit, CSP & security headers, CSRF/XSS/SSRF/rate-limit/upload-limit/CSV-formula audit, no secrets/financial data in logs or image, dependency audit & unused package cleanup.
+  - **Money correctness**: Month ends, leap years, DST, timezones, negative balances, splits, transfers, edits to past entries, plus an integrity check command (balances match transactions, no orphaned records).
+  - **Crashes & failures**: Friendly error screens (`+error.svelte`), no lost form input, mid-write/mid-migration/mid-import/mid-backup crash safety, disk full & wrong `SECRETS_KEY` handling, restart-safe scheduled jobs, offline queue idempotency, health check, graceful shutdown, local rotating logs.
+  - **Speed**: Measure 500k rows, slow phone & slow network (page load, search, stats, memory, bundle size, DB indexes), report before/after, enforce limits in tests.
+  - **Code quality**: Remove dead code & duplication, split oversized files, remove unexplained `any`.
+  - **Usability**: Keyboard-only, screen-reader labels, dark/light contrast, `prefers-reduced-motion`, empty states, small phones.
+  - **Operations**: Non-root container, pinned `amd64` base image, app version & `CHANGELOG.md`, single tested update/rollback + clean-machine restore procedure.

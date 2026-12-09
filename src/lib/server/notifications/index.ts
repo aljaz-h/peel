@@ -16,6 +16,7 @@ import {
   userSettings
 } from '../db/schema';
 import { getEnv } from '../env';
+import { writeLocalLog } from '../logger';
 import {
   listDueBillReminders,
   listEnrichedRecurringRules,
@@ -443,6 +444,21 @@ export async function runOwnerMaintenancePass(
 }
 
 let schedulerStarted = false;
+let schedulerInterval: ReturnType<typeof setInterval> | null = null;
+let schedulerBootTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function stopMaintenanceScheduler(): void {
+  if (schedulerBootTimer) {
+    clearTimeout(schedulerBootTimer);
+    schedulerBootTimer = null;
+  }
+  if (schedulerInterval) {
+    clearInterval(schedulerInterval);
+    schedulerInterval = null;
+  }
+  schedulerStarted = false;
+}
+
 export function startMaintenanceScheduler(getHandle: () => DatabaseHandle): void {
   if (schedulerStarted || process.env.VITEST) return;
   schedulerStarted = true;
@@ -454,12 +470,18 @@ export function startMaintenanceScheduler(getHandle: () => DatabaseHandle): void
       for (const u of allUsers) {
         await runOwnerMaintenancePass(handle, u.id);
       }
-    } catch {
-      // Never crash background loop
+    } catch (err) {
+      writeLocalLog('error', 'Maintenance pass failed', {
+        error: err instanceof Error ? err.message : String(err)
+      });
     }
   };
 
+  // Run an initial catch-up pass 10 seconds after startup (dedupe prevents duplicates after restart)
+  schedulerBootTimer = setTimeout(() => void tick(), 10_000);
+  schedulerBootTimer.unref();
+
   // Run every 30 minutes
-  const timer = setInterval(() => void tick(), 30 * 60 * 1000);
-  timer.unref();
+  schedulerInterval = setInterval(() => void tick(), 30 * 60 * 1000);
+  schedulerInterval.unref();
 }

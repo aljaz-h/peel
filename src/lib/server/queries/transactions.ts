@@ -13,6 +13,7 @@ import {
   transactionSplits
 } from '../db/schema';
 import { getSpendableBalanceCents } from './accounts';
+import { deleteReceiptFile } from '../receipts';
 
 export type TransactionType = 'expense' | 'income' | 'transfer' | 'adjustment';
 
@@ -650,6 +651,7 @@ export function updateTransaction(
     categoryId: string | null;
     accountId: string;
     notes?: string | null;
+    splits?: SplitPartInput[] | null;
   }
 ): boolean {
   assertIntegerCents(input.amountCents, 'amountCents');
@@ -664,7 +666,24 @@ export function updateTransaction(
     .get();
   if (!srcAccount) throw new Error('ACCOUNT_NOT_FOUND');
 
-  if (input.categoryId) {
+  const hasSplits =
+    input.type === 'expense' && Array.isArray(input.splits) && input.splits.length > 0;
+  if (hasSplits) {
+    const check = validateSplitParts(input.amountCents, input.splits!);
+    if (!check.ok) {
+      throw new RangeError(check.error ?? 'Split parts must add up to the exact total.');
+    }
+    for (const part of input.splits!) {
+      if (part.categoryId) {
+        const cat = handle.db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, part.categoryId), eq(categories.ownerId, ownerId)))
+          .get();
+        if (!cat) throw new Error('CATEGORY_NOT_FOUND');
+      }
+    }
+  } else if (input.categoryId) {
     const cat = handle.db
       .select({ id: categories.id })
       .from(categories)
@@ -674,22 +693,53 @@ export function updateTransaction(
   }
 
   const signedAmountCents = input.type === 'expense' ? -input.amountCents : input.amountCents;
-  const res = handle.db
-    .update(transactions)
-    .set({
-      type: input.type,
-      signedAmountCents,
-      date: input.date,
-      description: input.description.trim(),
-      categoryId: input.categoryId,
-      accountId: input.accountId,
-      notes: input.notes?.trim() || null,
-      updatedAt: Date.now()
-    })
-    .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
-    .run();
+  const now = Date.now();
 
-  return res.changes > 0;
+  return handle.sqlite.transaction(() => {
+    const res = handle.db
+      .update(transactions)
+      .set({
+        type: input.type,
+        signedAmountCents,
+        date: input.date,
+        description: input.description.trim(),
+        categoryId: hasSplits ? null : input.categoryId,
+        accountId: input.accountId,
+        notes: input.notes?.trim() || null,
+        updatedAt: now
+      })
+      .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
+      .run();
+
+    if (res.changes === 0) return false;
+
+    // Always replace or clear stale splits so sum(splits) === abs(signedAmountCents) is never broken
+    handle.db
+      .delete(transactionSplits)
+      .where(and(eq(transactionSplits.transactionId, txId), eq(transactionSplits.ownerId, ownerId)))
+      .run();
+
+    if (hasSplits && input.splits) {
+      for (let i = 0; i < input.splits.length; i++) {
+        const part = input.splits[i]!;
+        handle.db
+          .insert(transactionSplits)
+          .values({
+            id: randomUUID(),
+            ownerId,
+            transactionId: txId,
+            categoryId: part.categoryId ?? null,
+            amountCents: part.amountCents,
+            note: part.note?.trim() || null,
+            sortOrder: i,
+            createdAt: now
+          })
+          .run();
+      }
+    }
+
+    return true;
+  })();
 }
 
 export function softDeleteTransaction(
@@ -797,7 +847,8 @@ export function listTrash(handle: DatabaseHandle, ownerId: string, limit = 100):
 export function permanentlyDeleteTransaction(
   handle: DatabaseHandle,
   ownerId: string,
-  txId: string
+  txId: string,
+  databasePathOverride?: string
 ): boolean {
   const row = handle.db
     .select({ id: transactions.id, transferGroupId: transactions.transferGroupId })
@@ -806,6 +857,22 @@ export function permanentlyDeleteTransaction(
     .get();
 
   if (!row) return false;
+
+  const receiptFiles = row.transferGroupId
+    ? (handle.sqlite
+        .prepare(
+          `SELECT r.file_name AS fileName FROM transaction_receipts r
+           INNER JOIN transactions t ON t.id = r.transaction_id
+           WHERE t.owner_id = ? AND t.transfer_group_id = ?`
+        )
+        .all(ownerId, row.transferGroupId) as Array<{ fileName: string }>)
+    : (handle.sqlite
+        .prepare(
+          `SELECT file_name AS fileName FROM transaction_receipts
+           WHERE owner_id = ? AND transaction_id = ?`
+        )
+        .all(ownerId, txId) as Array<{ fileName: string }>);
+
   if (row.transferGroupId) {
     handle.db
       .delete(transactions)
@@ -822,13 +889,33 @@ export function permanentlyDeleteTransaction(
       .where(and(eq(transactions.id, txId), eq(transactions.ownerId, ownerId)))
       .run();
   }
+
+  for (const rc of receiptFiles) {
+    deleteReceiptFile(ownerId, rc.fileName, databasePathOverride);
+  }
   return true;
 }
 
-export function emptyTrash(handle: DatabaseHandle, ownerId: string): number {
+export function emptyTrash(
+  handle: DatabaseHandle,
+  ownerId: string,
+  databasePathOverride?: string
+): number {
+  const receiptFiles = handle.sqlite
+    .prepare(
+      `SELECT r.file_name AS fileName FROM transaction_receipts r
+       INNER JOIN transactions t ON t.id = r.transaction_id
+       WHERE t.owner_id = ? AND t.deleted_at IS NOT NULL`
+    )
+    .all(ownerId) as Array<{ fileName: string }>;
+
   const res = handle.sqlite
     .prepare(`DELETE FROM transactions WHERE owner_id = ? AND deleted_at IS NOT NULL`)
     .run(ownerId);
+
+  for (const rc of receiptFiles) {
+    deleteReceiptFile(ownerId, rc.fileName, databasePathOverride);
+  }
   return res.changes;
 }
 

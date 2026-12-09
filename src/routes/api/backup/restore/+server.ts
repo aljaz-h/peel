@@ -6,6 +6,10 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ locals, request, cookies, url }) => {
   const ownerId = locals.user!.id;
+  const contentLen = Number.parseInt(request.headers.get('content-length') ?? '0', 10);
+  if (Number.isFinite(contentLen) && contentLen > 105 * 1024 * 1024) {
+    return json({ error: 'Backup file exceeds maximum allowed size (100 MB).' }, { status: 413 });
+  }
   const contentType = request.headers.get('content-type') ?? '';
   let rawBytes: Buffer;
 

@@ -258,7 +258,16 @@ export function confirmTotpSetup(
     return { ok: false, error: 'Two-factor authentication is already enabled.' };
   }
 
-  const secret = decryptSecret(row.totpSecretEnc, options?.secretsKeyHex);
+  let secret: string;
+  try {
+    secret = decryptSecret(row.totpSecretEnc, options?.secretsKeyHex);
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not decrypt two-factor secret. Check that SECRETS_KEY matches the key used when setup started.'
+    };
+  }
   const check = verifyTotpCode(secret, code, {
     nowMs: options?.nowMs,
     lastUsedStep: row.lastUsedStep
@@ -356,7 +365,7 @@ export function verifyTwoFactorLoginCode(
   options?: { useRecoveryCode?: boolean; nowMs?: number; secretsKeyHex?: string }
 ):
   | { ok: true; usedRecoveryCode: boolean }
-  | { ok: false; status: 400 | 401 | 429; error: string } {
+  | { ok: false; status: 400 | 401 | 429 | 500; error: string } {
   const now = options?.nowMs ?? Date.now();
   const rateKey = `2fa:${ownerId}`;
   const limit = checkLoginRateLimit(handle.db, clientIp, rateKey, now);
@@ -406,7 +415,17 @@ export function verifyTwoFactorLoginCode(
     return { ok: true, usedRecoveryCode: true };
   }
 
-  const secret = decryptSecret(row.totpSecretEnc, options?.secretsKeyHex);
+  let secret: string;
+  try {
+    secret = decryptSecret(row.totpSecretEnc, options?.secretsKeyHex);
+  } catch {
+    return {
+      ok: false,
+      status: 500,
+      error:
+        'Two-factor secret could not be decrypted. Check SECRETS_KEY or recover access with scripts/reset-2fa.mjs.'
+    };
+  }
   const check = verifyTotpCode(secret, rawCode, {
     nowMs: now,
     lastUsedStep: row.lastUsedStep

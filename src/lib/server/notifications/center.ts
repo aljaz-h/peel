@@ -585,9 +585,21 @@ export async function sendSmtpEmail(
   const maxAttempts = options?.maxAttempts ?? 2;
   let lastError: string | null = null;
 
+  let password: string | undefined;
+  if (settings.smtpPassEnc) {
+    try {
+      password = decryptSecret(settings.smtpPassEnc);
+    } catch {
+      return {
+        ok: false,
+        attempts: 0,
+        error: 'Could not decrypt saved SMTP password — check SECRETS_KEY or re-save SMTP settings.'
+      };
+    }
+  }
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const password = settings.smtpPassEnc ? decryptSecret(settings.smtpPassEnc) : undefined;
       const transport = nodemailer.createTransport({
         host: settings.smtpHost,
         port: settings.smtpPort,

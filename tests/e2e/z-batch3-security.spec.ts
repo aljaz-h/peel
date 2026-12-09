@@ -56,7 +56,9 @@ test.describe.serial('Batch 3 — Security (TOTP 2FA, recovery codes, password-g
     // 1. Start 2FA setup
     await page.getByRole('button', { name: /Set up two-factor/i }).click();
     const dlg = page.getByRole('dialog');
-    await expect(dlg.locator('.qr-svg svg')).toBeVisible();
+    const qrImg = dlg.locator('.qr-svg img');
+    await expect(qrImg).toBeVisible();
+    await expect(qrImg).toHaveAttribute('src', /^data:image\/svg\+xml/);
     const secret = (await dlg.locator('.qr-secret').innerText()).trim();
     const firstRecoveryCode = (await dlg.locator('.rec-code').first().innerText()).trim();
 

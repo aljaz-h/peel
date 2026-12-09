@@ -255,7 +255,9 @@ async function run() {
 
     const headers = { cookie: `peel_session=${session.token}` };
 
-    async function benchHttp(label: string, urlPath: string) {
+    const budgetFailures: string[] = [];
+
+    async function benchHttp(label: string, urlPath: string, budgetMs?: number) {
       // Warm once, then average 3 requests
       await fetch(`${baseUrl}${urlPath}`, { headers });
       const times: number[] = [];
@@ -269,22 +271,36 @@ async function run() {
       }
       const avg = times.reduce((a, b) => a + b, 0) / times.length;
       const max = Math.max(...times);
+      const budgetTag = budgetMs ? ` (budget <= ${budgetMs} ms)` : '';
       console.log(
-        `  [HTTP ${status}] ${label.padEnd(36)} avg=${avg.toFixed(1)} ms  max=${max.toFixed(1)} ms`
+        `  [HTTP ${status}] ${label.padEnd(36)} avg=${avg.toFixed(1)} ms  max=${max.toFixed(1)} ms${budgetTag}`
       );
+      if (status !== 200) {
+        budgetFailures.push(`${label}: expected HTTP 200, got ${status}`);
+      }
+      if (budgetMs && avg > budgetMs) {
+        budgetFailures.push(`${label}: avg ${avg.toFixed(1)} ms exceeded budget ${budgetMs} ms`);
+      }
     }
 
     console.log('\nProduction Server HTTP Latency (500,000 rows, node build):');
-    await benchHttp('GET / (Home + Safe to spend + Forecast)', '/');
-    await benchHttp('GET /money (Current month SSR)', '/money');
-    await benchHttp('GET /money?month=all (All time SSR)', '/money?month=all');
-    await benchHttp('GET /money?q=groceries (FTS5 SSR)', '/money?q=groceries');
-    await benchHttp('GET /subs (Subscriptions SSR)', '/subs');
-    await benchHttp('GET /goals (Goals SSR)', '/goals');
-    await benchHttp('GET /stats (Stats SQL aggregates SSR)', '/stats');
-    await benchHttp('GET /what-if (What-if SSR)', '/what-if');
-    await benchHttp('GET /api/transactions?limit=30', '/api/transactions?limit=30');
-    await benchHttp('GET /settings (Accounts & cats SSR)', '/settings');
+    await benchHttp('GET / (Home + Safe to spend + Forecast)', '/', 250);
+    await benchHttp('GET /money (Current month SSR)', '/money', 250);
+    await benchHttp('GET /money?month=all (All time SSR)', '/money?month=all', 400);
+    await benchHttp('GET /money?q=groceries (FTS5 SSR)', '/money?q=groceries', 350);
+    await benchHttp('GET /subs (Subscriptions SSR)', '/subs', 250);
+    await benchHttp('GET /goals (Goals SSR)', '/goals', 250);
+    await benchHttp('GET /stats (Stats SQL aggregates SSR)', '/stats', 300);
+    await benchHttp('GET /what-if (What-if SSR)', '/what-if', 250);
+    await benchHttp('GET /api/transactions?limit=30', '/api/transactions?limit=30', 50);
+    await benchHttp('GET /settings (Accounts & cats SSR)', '/settings', 250);
+
+    const rssMb = (process.memoryUsage().rss / (1024 * 1024)).toFixed(1);
+    console.log(`\nProcess RSS memory: ${rssMb} MB`);
+    if (budgetFailures.length > 0) {
+      console.error('\nPERFORMANCE BUDGET FAILURES:\n - ' + budgetFailures.join('\n - '));
+      process.exitCode = 1;
+    }
   } finally {
     server.kill();
   }

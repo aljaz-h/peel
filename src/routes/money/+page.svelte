@@ -419,7 +419,11 @@
                         description: row.description,
                         categoryId: row.categoryId,
                         accountId: row.accountId,
-                        notes: row.notes
+                        notes: row.notes,
+                        splits: row.splits?.map((s) => ({
+                          categoryId: s.categoryId,
+                          amountCents: s.amountCents
+                        }))
                       })}
                   >
                     <PencilSimple size={16} weight="bold" aria-hidden="true" />

@@ -178,6 +178,19 @@
       accountId = editing.accountId;
       toAccountId = '';
       notes = editing.notes ?? '';
+      if (editing.type === 'expense' && editing.splits && editing.splits.length >= 2) {
+        splitEnabled = true;
+        splitParts = editing.splits.map((s) => ({
+          id: nextSplitSeq++,
+          categoryId: s.categoryId ?? '',
+          amountStr: (s.amountCents / 100).toFixed(2)
+        }));
+      } else {
+        splitEnabled = false;
+        splitParts = [];
+      }
+      receiptFile = null;
+      if (receiptInputEl) receiptInputEl.value = '';
       return;
     }
 
@@ -345,7 +358,7 @@
     }
 
     let validatedSplits: Array<{ categoryId: string | null; amountCents: number }> | null = null;
-    if (!isEditing && txType === 'expense' && splitEnabled) {
+    if (txType === 'expense' && splitEnabled) {
       const parts = splitParts.map((p) => ({
         categoryId: p.categoryId || null,
         amountCents: parseMoneyToCents(p.amountStr) ?? 0
@@ -390,9 +403,10 @@
             amountCents: cents,
             date,
             description: cleanDesc,
-            categoryId,
+            categoryId: validatedSplits ? null : categoryId,
             accountId,
-            notes: notes.trim() || null
+            notes: notes.trim() || null,
+            splits: validatedSplits
           })
         });
         if (!res.ok) {
@@ -633,8 +647,8 @@
     {#if txType !== 'transfer' && visibleCategories.length > 0}
       <div class="cat-block">
         <div class="cat-block__head">
-          <span class="block-label">{splitEnabled && txType === 'expense' && !isEditing ? 'Split across categories' : 'Category'}</span>
-          {#if !isEditing && txType === 'expense' && visibleCategories.length >= 2}
+          <span class="block-label">{splitEnabled && txType === 'expense' ? 'Split across categories' : 'Category'}</span>
+          {#if txType === 'expense' && visibleCategories.length >= 2}
             <button
               type="button"
               class="split-toggle"
@@ -646,7 +660,7 @@
           {/if}
         </div>
 
-        {#if !isEditing && txType === 'expense' && splitEnabled}
+        {#if txType === 'expense' && splitEnabled}
           <div class="split-list">
             {#each splitParts as part, idx (part.id)}
               <div class="split-row">
