@@ -26,11 +26,16 @@ test('Batch 8 Hardening: CSP header, friendly +error.svelte 404, version display
     if (msg.text().includes('Content Security Policy')) cspViolations.push(msg.text());
   });
 
-  // 1. Verify strict CSP header is present on responses
+  // 1. Verify strict nonce-based CSP header is present on HTML (NO unsafe-inline in script-src!)
   const res = await page.goto('/', { waitUntil: 'networkidle' });
   const csp = res?.headers()['content-security-policy'] ?? '';
   expect(csp).toContain("default-src 'self'");
   expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).toMatch(/script-src 'self' 'nonce-/);
+  expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+
+  const apiRes = await page.request.get('/api/health');
+  expect(apiRes.headers()['content-security-policy']).toContain("default-src 'none'");
 
   // 2. Verify friendly +error.svelte on 404
   const notFoundRes = await page.goto('/non-existent-peel-page-404', { waitUntil: 'networkidle' });

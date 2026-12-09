@@ -25,7 +25,7 @@ import {
 import { getOwnerFinancialOverview } from '../queries/forecast';
 import { getCategoryLimitsForMonth } from '../queries/planning';
 import { getWeeklyCheckinData } from '../queries/checkins';
-import { emitNotificationEvent } from './center';
+import { emitNotificationEvent, flushDailyEmailDigest } from './center';
 
 export function ensureVapidKeys(
   handle: DatabaseHandle,
@@ -408,6 +408,7 @@ export async function runOwnerMaintenancePass(
         dedupeKey: `checkin:${checkin.weekKey}`
       });
     }
+    await flushDailyEmailDigest(handle, ownerId, today);
   } catch {
     // Non-critical check
   }

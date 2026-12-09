@@ -109,9 +109,10 @@ docker exec peel node -e "
 git pull --ff-only
 docker compose up -d --build
 
-# 4. Verify health and logs
+# 4. Verify health, DB integrity, and logs
 sleep 3
 curl -fsS http://127.0.0.1:3000/api/health
+docker exec peel node scripts/check-integrity.mjs
 docker compose logs --tail 50 peel
 ```
 

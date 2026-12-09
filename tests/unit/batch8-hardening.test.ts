@@ -147,9 +147,11 @@ describe('Batch 8 Hardening: C1/H3/H4/H7 fixes, money edge cases, logger, and in
     // Rotate to wrong SECRETS_KEY
     process.env.SECRETS_KEY = keyB;
 
-    const totpRes = confirmTotpSetup(handle, userId, '123456', { secretsKeyHex: keyB });
+    const totpRes = confirmTotpSetup(handle, userId, '123456', true, { secretsKeyHex: keyB });
     expect(totpRes.ok).toBe(false);
-    expect(totpRes.error).toMatch(/SECRETS_KEY/i);
+    if (!totpRes.ok) {
+      expect(totpRes.error).toMatch(/SECRETS_KEY/i);
+    }
 
     const hookRow = handle.db.select().from(webhooks).where(eq(webhooks.id, hookId)).get()!;
     const hookRes = await deliverSingleWebhook(hookRow, {

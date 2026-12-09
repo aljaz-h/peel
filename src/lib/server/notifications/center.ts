@@ -729,3 +729,86 @@ export async function sendTestPushToDevice(
     return { ok: false, error: msg, removedDead };
   }
 }
+
+/**
+ * Bundles any `queued_digest` email deliveries into a single daily digest email once per day
+ * at or after `settings.dailyDigestHour` (in the user's timezone), deduplicated across restarts.
+ */
+export async function flushDailyEmailDigest(
+  handle: DatabaseHandle,
+  ownerId: string,
+  today: string,
+  now = new Date()
+): Promise<{ sent: boolean; itemCount: number }> {
+  const settings = handle.db
+    .select()
+    .from(userSettings)
+    .where(eq(userSettings.ownerId, ownerId))
+    .get();
+  if (!settings || !settings.dailyDigestEnabled || !settings.notifyEmailEnabled) {
+    return { sent: false, itemCount: 0 };
+  }
+
+  let localHour = now.getUTCHours();
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: settings.timezone,
+      hour: '2-digit',
+      hour12: false
+    }).formatToParts(now);
+    localHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  } catch {
+    localHour = now.getUTCHours();
+  }
+  if (localHour < settings.dailyDigestHour) {
+    return { sent: false, itemCount: 0 };
+  }
+
+  const digestDedupeKey = `daily_digest:${today}`;
+  if (hasAlreadyDeliveredChannel(handle, ownerId, digestDedupeKey, 'email')) {
+    return { sent: false, itemCount: 0 };
+  }
+
+  const queued = handle.db
+    .select()
+    .from(notificationDeliveries)
+    .where(
+      and(
+        eq(notificationDeliveries.ownerId, ownerId),
+        eq(notificationDeliveries.channel, 'email'),
+        eq(notificationDeliveries.status, 'queued_digest')
+      )
+    )
+    .all();
+  if (queued.length === 0) {
+    return { sent: false, itemCount: 0 };
+  }
+
+  const lines = queued.map((q, i) => `${i + 1}. [${q.eventType}] ${q.dedupeKey ?? 'update'}`);
+  const res = await sendSmtpEmail(settings, {
+    subject: `${APP_NAME}: Daily digest (${today})`,
+    text: `Here is your Peel daily digest (${queued.length} items):\n\n${lines.join('\n')}`
+  });
+
+  recordDelivery(handle, ownerId, {
+    eventType: 'daily_digest',
+    channel: 'email',
+    target: settings.smtpTo,
+    dedupeKey: digestDedupeKey,
+    status: res.ok ? 'sent' : 'failed',
+    attempts: res.attempts,
+    errorMessage: res.error
+  });
+
+  if (res.ok) {
+    for (const q of queued) {
+      handle.db
+        .update(notificationDeliveries)
+        .set({ status: 'sent' })
+        .where(eq(notificationDeliveries.id, q.id))
+        .run();
+    }
+  }
+
+  return { sent: res.ok, itemCount: queued.length };
+}
