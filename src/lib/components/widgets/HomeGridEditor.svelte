@@ -104,12 +104,25 @@
     return !meta.optionalFeature || enabledFeatures[meta.optionalFeature];
   }
 
+  const CONDITIONAL_ALERT_IDS = new Set<WidgetId>([
+    'low-point-warning',
+    'category-limits',
+    'weekly-checkin'
+  ]);
+
   const displayedItems = $derived.by(() => {
     const src = editing ? draft : layout.items;
     return src.filter((it) => {
       if (!it.visible) return false;
       if (!isFeatureEnabled(it.id)) return false;
-      if (!editing && hiddenWhenEmpty.has(it.id)) return false;
+      if (!editing && hiddenWhenEmpty.has(it.id)) {
+        // In Custom grid mode, keep user-placed widgets visible (with calm empty state)
+        // so the saved grid matches edit mode with no Swiss-cheese holes.
+        if (activeMode === 'custom' && !CONDITIONAL_ALERT_IDS.has(it.id)) {
+          return true;
+        }
+        return false;
+      }
       return true;
     });
   });
@@ -654,7 +667,7 @@
     {/if}
   </div>
 
-  {#if !editing && collapsedEmptyLinks.length > 0}
+  {#if !editing && activeMode === 'auto' && collapsedEmptyLinks.length > 0}
     <div class="peel-card nothing-yet-row" aria-label="Empty sections">
       <span class="nothing-yet-row__label">Nothing yet</span>
       <div class="nothing-yet-row__links">
