@@ -10,7 +10,7 @@ Thanks for helping make Peel better. Peel is designed to stay calm, fast, privat
 
 ## Local Setup
 ```bash
-git clone <repo-url>
+git clone https://github.com/aljaz-h/peel.git
 cd peel
 npm install
 cp .env.example .env

@@ -84,7 +84,7 @@ Requires Docker Engine and the Docker Compose plugin.
 
 ```bash
 # 1. Clone the repository
-git clone <your-repo-url> peel
+git clone https://github.com/aljaz-h/peel.git
 cd peel
 
 # 2. Create your .env file

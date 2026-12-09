@@ -16,7 +16,7 @@ This guide covers deploying, updating, verifying, and rolling back **Peel v0.8.0
 ### Clone & configure `.env`
 ```bash
 sudo mkdir -p /opt/peel && sudo chown "$USER":"$USER" /opt/peel
-git clone <your-peel-repo-url> /opt/peel
+git clone https://github.com/aljaz-h/peel.git /opt/peel
 cd /opt/peel
 cp .env.example .env
 chmod 600 .env
