@@ -18,7 +18,7 @@ You can expect an acknowledgement within a few days and a coordinated fix before
 - **Single-user / owner-scoped**: Every table and API route checks session or scoped token ownership.
 - **No telemetry**: Peel makes zero outbound network requests unless you explicitly configure SMTP, Web Push, or webhooks.
 - **Encrypted secrets at rest**: TOTP secrets, SMTP passwords, VAPID private keys, and webhook signing secrets are encrypted with AES-256-GCM using `SECRETS_KEY`.
-- **Encrypted backups**: `.peelenc` backups use `scrypt` + AES-256-GCM with your `BACKUP_PASSPHRASE`. Note that automatic pre-migration SQLite copies (`pre-migration-*.db`) are unencrypted snapshots of `peel.db` stored inside `/data/backups` — protect your Docker volume permissions accordingly.
+- **Encrypted backups**: `.peelenc` backups use `scrypt` + AES-256-GCM with your `BACKUP_PASSPHRASE`. Note that automatic pre-migration SQLite copies (`pre-migration-*.db`) are unencrypted snapshots of `peel.db` stored inside `/data/backups`, so protect your Docker volume permissions accordingly.
 - **Hardened HTTP**: Nonce-based Content-Security-Policy (`frame-ancestors 'none'`), per-route request body limits (64 KB on all unauthenticated routes), and sliding-window IP rate limiting controlled by `TRUSTED_PROXY`.
 - **Non-root container**: The Docker image runs as non-root user `peel` (`uid 1001`) on a digest-pinned `node:24-slim` (`linux/amd64`) base image.
 

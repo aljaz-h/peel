@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Calm, private, self-hosted personal finance.</strong><br />
-  Know what is safe to spend before payday, what bills are coming up, and whether you can afford a purchase — without ads, cloud sync, or third-party requests.
+  Know what is safe to spend before payday, what bills are coming up, and whether you can afford a purchase, without ads, cloud sync, or third-party requests.
 </p>
 
 <p align="center">
@@ -54,7 +54,7 @@ Peel is a single-user, self-hosted personal finance app built around one questio
 ### Features
 
 - **Money**
-  - Spendable and non-spendable accounts (checking, cash, savings) with exact integer-cent math — never floating point.
+  - Spendable and non-spendable accounts (checking, cash, savings) with exact integer-cent math, never floating point.
   - Fast ledger with full-text search (SQLite FTS5), cursor pagination, CSV import/export, and Trash with Undo.
   - Split purchases across categories (parts always sum to the exact total; account charged once; stats and limits use the parts).
   - Receipt photos stored locally under `/data/receipts` (owner-only, auto-rotated, GPS/EXIF stripped, included in `.zip` backups).
@@ -147,7 +147,7 @@ Peel works as an installable Progressive Web App with offline read caching and q
 
 ## Running on a Server
 
-- **Never run `docker compose down -v`** on a server with real data — `-v` permanently deletes the `peel_data` volume.
+- **Never run `docker compose down -v`** on a server with real data. The `-v` flag permanently deletes the `peel_data` volume.
 - **Recommended (private HTTPS with zero open ports):** bind Docker to `127.0.0.1:3000` and use **Tailscale Serve**:
   ```bash
   sudo tailscale serve --bg http://127.0.0.1:3000
@@ -243,12 +243,12 @@ npm run build && npm run seed:500k   # 500,000-row benchmark with latency budget
 
 - **Stack:** SvelteKit + Svelte 5 (runes), strict TypeScript, Vite 8, `@sveltejs/adapter-node`, SQLite (WAL) via `better-sqlite3` + Drizzle ORM, `bits-ui`, `layerchart`, `@number-flow/svelte`, `svelte-sonner`, `svelte-dnd-action`, `@simplewebauthn/*`, `@modelcontextprotocol/sdk`, `sharp`, Vitest, Playwright.
 - **Structure:**
-  - `src/lib/domain/` — pure integer-cent money, date, recurrence, forecast, safe-to-spend, and planning logic
-  - `src/lib/server/` — SQLite schema/migrations, queries, auth/2FA/passkeys, backups, notifications, webhooks, MCP, HTTP limits
-  - `src/lib/components/` — UI primitives (`ui/`) and feature modals/charts (`features/`)
-  - `src/routes/` — SvelteKit pages and API endpoints
-  - `scripts/` — CLI tools (`check-integrity.mjs`, `repair-splits.mjs`, `reset-2fa.mjs`, `seed-500k.ts`)
-  - `docs/` — deployment, VPS, connections, security review, and motion docs ([docs/README.md](docs/README.md))
+  - `src/lib/domain/`: pure integer-cent money, date, recurrence, forecast, safe-to-spend, and planning logic
+  - `src/lib/server/`: SQLite schema/migrations, queries, auth/2FA/passkeys, backups, notifications, webhooks, MCP, HTTP limits
+  - `src/lib/components/`: UI primitives (`ui/`) and feature modals/charts (`features/`)
+  - `src/routes/`: SvelteKit pages and API endpoints
+  - `scripts/`: CLI tools (`check-integrity.mjs`, `repair-splits.mjs`, `reset-2fa.mjs`, `seed-500k.ts`)
+  - `docs/`: deployment, VPS, connections, security review, and motion docs ([docs/README.md](docs/README.md))
 
 </details>
 
@@ -270,7 +270,7 @@ npm run build && npm run seed:500k   # 500,000-row benchmark with latency budget
 
 ## Roadmap, Contributing, License & Credits
 
-- **Roadmap:** Multi-currency support (manual exchange rates, original amount + rate stored per entry — design draft in [docs/batch6-currencies-design.md](docs/batch6-currencies-design.md)).
+- **Roadmap:** Multi-currency support (manual exchange rates, original amount + rate stored per entry; design draft in [docs/batch6-currencies-design.md](docs/batch6-currencies-design.md)).
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **License:** [GNU AGPL-3.0](LICENSE).
 - **Credits:** Self-hosted fonts [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) and [Figtree](https://github.com/erikdkennedy/figtree) via `@fontsource`; icons by [Phosphor Icons](https://phosphoricons.com/); built with SvelteKit, Drizzle ORM, better-sqlite3, Bits UI, LayerChart, NumberFlow, and SimpleWebAuthn.
