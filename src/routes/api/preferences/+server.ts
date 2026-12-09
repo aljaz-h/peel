@@ -6,9 +6,20 @@ import { getDb } from '#lib/server/db';
 import { userSettings } from '#lib/server/db/schema';
 import type { RequestHandler } from './$types';
 
+const WidgetEntrySchema = z.object({
+  id: z.string().min(1).max(40),
+  visible: z.boolean(),
+  size: z.enum(['sm', 'md', 'lg'])
+});
+
 const PreferencesSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).optional(),
-  blurAmounts: z.boolean().optional()
+  themePreset: z.enum(['peel', 'mono', 'amoled']).optional(),
+  accentColor: z.enum(['lime', 'sky', 'amber', 'mint', 'coral']).optional(),
+  layoutWidth: z.enum(['narrow', 'comfortable', 'wide', 'full']).optional(),
+  blurAmounts: z.boolean().optional(),
+  homeLayoutDesktop: z.array(WidgetEntrySchema).max(30).nullable().optional(),
+  homeLayoutMobile: z.array(WidgetEntrySchema).max(30).nullable().optional()
 });
 
 export const POST: RequestHandler = async ({ request, locals, cookies, url }) => {
@@ -28,23 +39,49 @@ export const POST: RequestHandler = async ({ request, locals, cookies, url }) =>
     return json({ error: 'Invalid preferences payload' }, { status: 400 });
   }
 
+  const cookieOpts = {
+    path: '/',
+    httpOnly: false,
+    sameSite: 'lax' as const,
+    secure: shouldUseSecureCookie(url, request.headers),
+    maxAge: 60 * 60 * 24 * 365
+  };
+
   const updates: Partial<typeof userSettings.$inferInsert> = {
     updatedAt: Date.now()
   };
 
   if (parsed.data.theme !== undefined) {
     updates.theme = parsed.data.theme;
-    cookies.set('peel_theme', parsed.data.theme, {
-      path: '/',
-      httpOnly: false,
-      sameSite: 'lax',
-      secure: shouldUseSecureCookie(url, request.headers),
-      maxAge: 60 * 60 * 24 * 365
-    });
+    cookies.set('peel_theme', parsed.data.theme, cookieOpts);
+  }
+
+  if (parsed.data.themePreset !== undefined) {
+    updates.themePreset = parsed.data.themePreset;
+    cookies.set('peel_preset', parsed.data.themePreset, cookieOpts);
+  }
+
+  if (parsed.data.accentColor !== undefined) {
+    updates.accentColor = parsed.data.accentColor;
+    cookies.set('peel_accent', parsed.data.accentColor, cookieOpts);
+  }
+
+  if (parsed.data.layoutWidth !== undefined) {
+    updates.layoutWidth = parsed.data.layoutWidth;
   }
 
   if (parsed.data.blurAmounts !== undefined) {
     updates.blurAmounts = parsed.data.blurAmounts;
+  }
+
+  if (parsed.data.homeLayoutDesktop !== undefined) {
+    updates.homeLayoutDesktop =
+      parsed.data.homeLayoutDesktop === null ? null : JSON.stringify(parsed.data.homeLayoutDesktop);
+  }
+
+  if (parsed.data.homeLayoutMobile !== undefined) {
+    updates.homeLayoutMobile =
+      parsed.data.homeLayoutMobile === null ? null : JSON.stringify(parsed.data.homeLayoutMobile);
   }
 
   const db = getDb();
@@ -56,6 +93,9 @@ export const POST: RequestHandler = async ({ request, locals, cookies, url }) =>
   return json({
     ok: true,
     theme: parsed.data.theme ?? locals.settings.theme,
+    themePreset: parsed.data.themePreset ?? locals.settings.themePreset,
+    accentColor: parsed.data.accentColor ?? locals.settings.accentColor,
+    layoutWidth: parsed.data.layoutWidth ?? locals.settings.layoutWidth,
     blurAmounts: parsed.data.blurAmounts ?? locals.settings.blurAmounts
   });
 };

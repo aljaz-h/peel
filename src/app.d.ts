@@ -12,6 +12,9 @@ declare global {
         locale: string;
         timezone: string;
         theme: 'dark' | 'light' | 'system';
+        themePreset: 'peel' | 'mono' | 'amoled';
+        accentColor: 'lime' | 'sky' | 'amber' | 'mint' | 'coral';
+        layoutWidth: 'narrow' | 'comfortable' | 'wide' | 'full';
         blurAmounts: boolean;
       };
       themeResolved: 'dark' | 'light' | 'system';

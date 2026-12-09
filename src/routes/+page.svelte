@@ -1,13 +1,24 @@
 <script lang="ts">
   import { goto, invalidateAll } from '$app/navigation';
   import Plus from 'phosphor-svelte/lib/Plus';
+  import SlidersHorizontal from 'phosphor-svelte/lib/SlidersHorizontal';
+  import { onMount } from 'svelte';
   import { APP_NAME } from '#lib/config';
   import ForecastChart from '#lib/components/features/ForecastChart.svelte';
   import RollingSafeToSpend from '#lib/components/features/RollingSafeToSpend.svelte';
   import SafeToSpendModal from '#lib/components/features/SafeToSpendModal.svelte';
   import WeeklyCheckinModal from '#lib/components/features/WeeklyCheckinModal.svelte';
+  import FavoritesWidget from '#lib/components/widgets/FavoritesWidget.svelte';
+  import HomeCustomizePanel from '#lib/components/widgets/HomeCustomizePanel.svelte';
+  import NetWorthWidget from '#lib/components/widgets/NetWorthWidget.svelte';
+  import NoSpendStreakWidget from '#lib/components/widgets/NoSpendStreakWidget.svelte';
+  import OwedOwingWidget from '#lib/components/widgets/OwedOwingWidget.svelte';
+  import QuickAddWidget from '#lib/components/widgets/QuickAddWidget.svelte';
+  import RecentTransactionsWidget from '#lib/components/widgets/RecentTransactionsWidget.svelte';
+  import SubscriptionsTotalWidget from '#lib/components/widgets/SubscriptionsTotalWidget.svelte';
   import { Button, MoneyAmount, Progress, Switch, TickBar, showToast } from '#lib/components/ui';
   import { formatShortDate, parseIsoDate } from '#lib/domain/dates';
+  import type { HomeWidgetConfig } from '#lib/domain/home-widgets';
   import { preferences } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { PageData } from './$types';
@@ -20,9 +31,68 @@
 
   let breakdownOpen = $state(false);
   let checkinOpen = $state(false);
+  let customizeOpen = $state(false);
+  let savingLayout = $state(false);
+  let isPhoneViewport = $state(false);
   let remindBeforeBills = $derived(data.remindBeforeBills);
   let dismissingLowPoint = $state(false);
   let forecastSectionEl = $state<HTMLElement | null>(null);
+
+  onMount(() => {
+    const mq = window.matchMedia('(max-width: 960px)');
+    isPhoneViewport = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      isPhoneViewport = e.matches;
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  });
+
+  const activeLayout = $derived(isPhoneViewport ? data.homeLayoutMobile : data.homeLayoutDesktop);
+  const isCustomActive = $derived(isPhoneViewport ? data.isCustomMobile : data.isCustomDesktop);
+  const visibleCustomWidgets = $derived(activeLayout.filter((w) => w.visible));
+
+  async function saveHomeLayout(next: HomeWidgetConfig[]) {
+    savingLayout = true;
+    try {
+      const payload = isPhoneViewport
+        ? { homeLayoutMobile: next }
+        : { homeLayoutDesktop: next };
+      const res = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        customizeOpen = false;
+        await invalidateAll();
+        showToast('Home layout saved');
+      }
+    } finally {
+      savingLayout = false;
+    }
+  }
+
+  async function resetHomeLayout() {
+    savingLayout = true;
+    try {
+      const payload = isPhoneViewport
+        ? { homeLayoutMobile: null }
+        : { homeLayoutDesktop: null };
+      const res = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        customizeOpen = false;
+        await invalidateAll();
+        showToast('Home layout reset to default');
+      }
+    } finally {
+      savingLayout = false;
+    }
+  }
 
   const showLowPoint = $derived(data.lowPoint.isBelowComfort && !data.lowPoint.isDismissed);
 
@@ -111,9 +181,279 @@
 </svelte:head>
 
 <div class="home">
-  <h1 class="home__title home__title--desktop">{headlineDesktop}</h1>
-  <h1 class="home__title home__title--mobile">{headlineMobile}</h1>
+  <div class="home-header">
+    <div>
+      <h1 class="home__title home__title--desktop">{headlineDesktop}</h1>
+      <h1 class="home__title home__title--mobile">{headlineMobile}</h1>
+    </div>
+    <Button
+      variant="outline"
+      size="sm"
+      onclick={() => (customizeOpen = true)}
+      ariaLabel="Customize Home"
+    >
+      <SlidersHorizontal size={16} weight="bold" aria-hidden="true" />
+      <span>Customize</span>
+    </Button>
+  </div>
 
+  {#if isCustomActive}
+    <div class="home-custom-grid">
+      {#each visibleCustomWidgets as widget (widget.id)}
+        {#if widget.id === 'safe-to-spend'}
+          <div class="home-slot home-slot--{widget.size}">
+            <section
+              class="peel-card hero-card"
+              class:peel-card--lime={!isNegative}
+              class:peel-card--coral={isNegative}
+              aria-labelledby="hero-label-custom"
+            >
+              <button
+                type="button"
+                class="hero-tap"
+                aria-label="Inspect Safe to spend breakdown"
+                onclick={() => (breakdownOpen = true)}
+              >
+                <span id="hero-label-custom" class="hero-card__label">Safe to spend</span>
+                <span class="hero-card__amount">
+                  <RollingSafeToSpend
+                    cents={data.safeToSpend.safeToSpendCents}
+                    currencyCode={preferences.currencyCode}
+                    blurred={preferences.blurAmounts}
+                  />
+                </span>
+                <span class="hero-card__sub">
+                  {data.safeToSpend.payday.daysUntilPayday}
+                  {data.safeToSpend.payday.daysUntilPayday === 1 ? 'day' : 'days'} until payday, about
+                  <MoneyAmount
+                    cents={data.safeToSpend.dailyAllowanceCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    hideWholeDecimals
+                    blurred={preferences.blurAmounts}
+                  />
+                  a day
+                </span>
+              </button>
+              <div class="hero-card__actions">
+                <Button variant="ink" onclick={() => quickAddModal.openNew()}>
+                  <Plus size={18} weight="bold" aria-hidden="true" />
+                  <span>Add expense</span>
+                </Button>
+                <span class="hero-whatif">
+                  <Button href="/what-if" variant="ink-outline">What if I buy…</Button>
+                </span>
+              </div>
+            </section>
+          </div>
+        {:else if widget.id === 'low-point-warning' && showLowPoint}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card low-point-card" aria-labelledby="low-point-heading-custom">
+              <div class="low-point-banner">
+                <p id="low-point-heading-custom" class="low-point-banner__amount font-display tabular-nums">
+                  <MoneyAmount
+                    cents={data.lowPoint.lowestBalanceCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    blurred={preferences.blurAmounts}
+                  />
+                </p>
+                <p class="low-point-banner__sub">
+                  your lowest point, on {formatShortDate(data.lowPoint.lowestDate, preferences.locale)}
+                </p>
+              </div>
+              <div class="low-point-actions">
+                <Button variant="secondary" size="sm" onclick={scrollToForecast}>Show forecast</Button>
+                <Button variant="text" size="sm" disabled={dismissingLowPoint} onclick={() => void dismissLowPoint()}>
+                  Dismiss
+                </Button>
+              </div>
+            </section>
+          </div>
+        {:else if widget.id === 'month-forecast'}
+          <div class="home-slot home-slot--{widget.size}">
+            <section bind:this={forecastSectionEl} class="peel-card forecast-card" aria-labelledby="forecast-heading-custom">
+              <div class="card-head">
+                <h2 id="forecast-heading-custom">What’s next</h2>
+                <div class="horizon-pills" role="group" aria-label="Forecast range">
+                  {#each horizons as m (m)}
+                    <button
+                      type="button"
+                      class="horizon-btn"
+                      class:horizon-btn--active={data.horizonMonths === m}
+                      aria-pressed={data.horizonMonths === m}
+                      onclick={() => void goto(`/?months=${m}`, { reset: false, replace: true })}
+                    >
+                      {m}m
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              <ForecastChart points={data.forecast} />
+            </section>
+          </div>
+        {:else if widget.id === 'upcoming-bills'}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card coming-card" aria-labelledby="coming-heading-custom">
+              <div class="card-head">
+                <h2 id="coming-heading-custom">Coming up</h2>
+                <a href="/subs" class="muted-link">next 7 days</a>
+              </div>
+              {#if data.comingUp.length === 0}
+                <p class="empty-copy">Nothing due in the next 7 days.</p>
+              {:else}
+                <div class="coming-list">
+                  {#each data.comingUp as item (item.ruleId + item.originalDueDate)}
+                    {@const badge = dateBadgeParts(item.dueDate)}
+                    <a href="/subs" class="coming-row">
+                      <div class="coming-row__left">
+                        <div class="date-badge">
+                          <span class="date-badge__day tabular-nums">{badge.day}</span>
+                          <span class="date-badge__mon">{badge.mon}</span>
+                        </div>
+                        <div>
+                          <p class="coming-row__name">{item.name}</p>
+                          <p class="coming-row__sub">{item.subtitle}</p>
+                        </div>
+                      </div>
+                      <strong class="tabular-nums">
+                        <MoneyAmount
+                          cents={item.amountCents}
+                          currencyCode={preferences.currencyCode}
+                          locale={preferences.locale}
+                          blurred={preferences.blurAmounts}
+                        />
+                      </strong>
+                    </a>
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          </div>
+        {:else if widget.id === 'spending-this-month'}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card month-card" aria-labelledby="month-heading-custom">
+              <div class="card-head">
+                <h2 id="month-heading-custom">{monthLabel}</h2>
+                <span class="muted tabular-nums">
+                  <MoneyAmount
+                    cents={data.summary.inThisMonthCents}
+                    currencyCode={preferences.currencyCode}
+                    locale={preferences.locale}
+                    hideWholeDecimals
+                    blurred={preferences.blurAmounts}
+                  />
+                  in
+                </span>
+              </div>
+              <TickBar
+                limeRatio={tickStats.limeRatio}
+                skyRatio={tickStats.skyRatio}
+                ariaLabel="{monthLabel}: spent, bills due, and free money"
+              />
+            </section>
+          </div>
+        {:else if widget.id === 'goals'}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card goals-card" aria-labelledby="home-goals-heading-custom">
+              <div class="card-head">
+                <h2 id="home-goals-heading-custom">Goals</h2>
+                <a href="/goals" class="muted-link">View all</a>
+              </div>
+              {#if data.topGoals.length === 0}
+                <p class="empty-copy">No goals yet. <a href="/goals" class="inline-link">Pick something to save for</a>.</p>
+              {:else}
+                <div class="goals-list">
+                  {#each data.topGoals as goal (goal.id)}
+                    <a href="/goals" class="goal-item">
+                      <div class="goal-item__head">
+                        <span class="goal-item__name">{goal.name}</span>
+                        <span class="muted tabular-nums">
+                          <MoneyAmount cents={goal.savedCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                          of
+                          <MoneyAmount cents={goal.targetCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                        </span>
+                      </div>
+                      <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
+                    </a>
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          </div>
+        {:else if widget.id === 'category-limits' && data.activeLimitAlerts.length > 0}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card limits-home-card" aria-labelledby="home-limits-heading-custom">
+              <div class="card-head">
+                <h2 id="home-limits-heading-custom">Category limits</h2>
+                <a href="/stats" class="muted-link">View in Stats</a>
+              </div>
+              <div class="limits-home-list">
+                {#each data.activeLimitAlerts as lim (lim.categoryId)}
+                  <div class="limit-home-row">
+                    <div class="limit-home-row__head">
+                      <strong>{lim.categoryName}</strong>
+                      <span class="muted tabular-nums">
+                        <MoneyAmount cents={lim.spentCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                        of
+                        <MoneyAmount cents={lim.monthlyLimitCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                      </span>
+                    </div>
+                    <Progress value={Math.min(lim.spentCents, lim.monthlyLimitCents)} max={lim.monthlyLimitCents} tone={lim.status === 'over' ? 'coral' : 'lime'} label="{lim.categoryName} monthly limit" />
+                  </div>
+                {/each}
+              </div>
+            </section>
+          </div>
+        {:else if widget.id === 'weekly-checkin' && data.weeklyCheckin.due}
+          <div class="home-slot home-slot--{widget.size}">
+            <section class="peel-card checkin-home-card" aria-labelledby="home-checkin-heading-custom">
+              <div class="card-head">
+                <div>
+                  <h2 id="home-checkin-heading-custom">Weekly check-in</h2>
+                  <p class="muted" style="font-size: 0.875rem; margin-top: 2px;">Review unpaid bills, balances, and the week ahead.</p>
+                </div>
+                <Button type="button" variant="primary" size="sm" onclick={() => (checkinOpen = true)}>Start</Button>
+              </div>
+            </section>
+          </div>
+        {:else if widget.id === 'no-spend-streak'}
+          <div class="home-slot home-slot--{widget.size}">
+            <NoSpendStreakWidget streak={data.noSpendStreak} />
+          </div>
+        {:else if widget.id === 'recent-transactions'}
+          <div class="home-slot home-slot--{widget.size}">
+            <RecentTransactionsWidget transactions={data.recentTransactions} />
+          </div>
+        {:else if widget.id === 'net-worth'}
+          <div class="home-slot home-slot--{widget.size}">
+            <NetWorthWidget {...data.netWorthSummary} />
+          </div>
+        {:else if widget.id === 'subscriptions-total'}
+          <div class="home-slot home-slot--{widget.size}">
+            <SubscriptionsTotalWidget {...data.subscriptionsSummary} />
+          </div>
+        {:else if widget.id === 'owed-owing'}
+          <div class="home-slot home-slot--{widget.size}">
+            <OwedOwingWidget {...data.owedSummary} />
+          </div>
+        {:else if widget.id === 'quick-add'}
+          <div class="home-slot home-slot--{widget.size}">
+            <QuickAddWidget />
+          </div>
+        {:else if widget.id === 'favorites'}
+          <div class="home-slot home-slot--{widget.size}">
+            <FavoritesWidget
+              favorites={data.favorites}
+              accounts={data.accounts}
+              categories={data.categories}
+              today={data.today}
+            />
+          </div>
+        {/if}
+      {/each}
+    </div>
+  {:else}
   <div class="home-grid">
     <!-- Left Column: Hero Safe to Spend + What's Next Forecast -->
     <div class="home-col">
@@ -392,7 +732,11 @@
               hideWholeDecimals
               blurred={preferences.blurAmounts}
             />
-            <span class="muted">(lime)</span>
+            {#if preferences.themePreset === 'mono'}
+              <span class="muted">(solid)</span>
+            {:else if preferences.accentColor === 'lime'}
+              <span class="muted">(lime)</span>
+            {/if}
           </span>
           <span>
             <strong class="sky-label">Bills due</strong>
@@ -403,7 +747,11 @@
               hideWholeDecimals
               blurred={preferences.blurAmounts}
             />
-            <span class="muted">(sky)</span>
+            {#if preferences.themePreset === 'mono'}
+              <span class="muted">(grey)</span>
+            {:else}
+              <span class="muted">(sky)</span>
+            {/if}
           </span>
           <span>
             <strong>Free</strong>
@@ -460,10 +808,20 @@
       </section>
     </div>
   </div>
+  {/if}
 </div>
 
 <SafeToSpendModal bind:open={breakdownOpen} breakdown={data.safeToSpend} />
 <WeeklyCheckinModal bind:open={checkinOpen} checkin={data.weeklyCheckin} today={data.today} />
+<HomeCustomizePanel
+  bind:open={customizeOpen}
+  targetLabel={isPhoneViewport ? 'Phone' : 'Desktop'}
+  items={activeLayout}
+  saving={savingLayout}
+  onSave={(next) => void saveHomeLayout(next)}
+  onReset={() => void resetHomeLayout()}
+  onClose={() => (customizeOpen = false)}
+/>
 
 <style>
   .home {
@@ -472,8 +830,51 @@
     gap: 20px;
   }
 
+  .home-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
   .home__title--mobile {
     display: none;
+  }
+
+  .home-custom-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  .home-slot--sm {
+    grid-column: span 4;
+  }
+
+  .home-slot--md {
+    grid-column: span 6;
+  }
+
+  .home-slot--lg {
+    grid-column: span 12;
+  }
+
+  :global(:root[data-width='wide']) .home-slot--lg,
+  :global(:root[data-width='full']) .home-slot--lg {
+    grid-column: span 8;
+  }
+
+  @media (max-width: 960px) {
+    .home-custom-grid {
+      grid-template-columns: 1fr;
+    }
+    .home-slot--sm,
+    .home-slot--md,
+    .home-slot--lg {
+      grid-column: span 1 !important;
+    }
   }
 
   .home-grid {

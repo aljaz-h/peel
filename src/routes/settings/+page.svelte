@@ -9,7 +9,9 @@
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
   import { flip } from 'svelte/animate';
   import { APP_NAME, APP_VERSION, MIN_PASSWORD_LENGTH, SUPPORTED_CURRENCIES } from '#lib/config';
+  import AppearancePicker from '#lib/components/features/AppearancePicker.svelte';
   import SecuritySettingsCard from '#lib/components/features/SecuritySettingsCard.svelte';
+  import type { AccentColor, LayoutWidth, ThemePreset } from '#lib/domain/appearance';
   import { formatShortDate } from '#lib/domain/dates';
   import { parseMoneyToCents } from '#lib/domain/money';
   import {
@@ -43,6 +45,9 @@
 
   // Looks state
   let theme = $state<ThemeChoice>('dark');
+  let themePreset = $state<ThemePreset>('peel');
+  let accentColor = $state<AccentColor>('lime');
+  let layoutWidth = $state<LayoutWidth>('narrow');
   let currencyCode = $state('EUR');
   let blurAmounts = $state(false);
   let comfortCushion = $state('50.00');
@@ -241,6 +246,9 @@
 
   $effect(() => {
     theme = data.settings.theme;
+    themePreset = data.settings.themePreset;
+    accentColor = data.settings.accentColor;
+    layoutWidth = data.settings.layoutWidth;
     currencyCode = data.settings.currencyCode;
     blurAmounts = data.settings.blurAmounts;
     comfortCushion = (data.comfortCents / 100).toFixed(2);
@@ -440,16 +448,12 @@
           };
         }}
       >
-        <div class="control-block">
-          <span class="control-label">Theme</span>
-          <SegmentedControl
-            name="theme"
-            ariaLabel="Theme"
-            options={themeOptions}
-            bind:value={theme}
-            onchange={(next) => preferences.applyThemeToDocument(next, true)}
-          />
-        </div>
+        <AppearancePicker
+          bind:theme
+          bind:themePreset
+          bind:accentColor
+          bind:layoutWidth
+        />
 
         <Select
           id="settings-currency"

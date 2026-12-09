@@ -47,6 +47,8 @@
             radius={12}
             rounded="all"
             fill={b.isCurrent ? 'var(--lime)' : 'var(--raised)'}
+            stroke={b.isCurrent ? 'none' : 'var(--border)'}
+            strokeWidth={b.isCurrent ? 0 : 1}
             onpointerenter={() => (hovered = b)}
             onpointerleave={() => (hovered = null)}
           />

@@ -315,6 +315,7 @@ describe('recurring rule track_from_date across Safe to spend, forecast, calenda
     const sql6 = fs.readFileSync(path.resolve('drizzle/0006_stale_lila_cheney.sql'), 'utf-8');
     const sql7 = fs.readFileSync(path.resolve('drizzle/0007_petite_hellcat.sql'), 'utf-8');
     const sql8 = fs.readFileSync(path.resolve('drizzle/0008_polite_payback.sql'), 'utf-8');
+    const sql9 = fs.readFileSync(path.resolve('drizzle/0009_wandering_young_avengers.sql'), 'utf-8');
     sqlite.pragma('foreign_keys = OFF');
     for (const stmt of [
       ...sql2.split('--> statement-breakpoint'),
@@ -323,7 +324,8 @@ describe('recurring rule track_from_date across Safe to spend, forecast, calenda
       ...sql5.split('--> statement-breakpoint'),
       ...sql6.split('--> statement-breakpoint'),
       ...sql7.split('--> statement-breakpoint'),
-      ...sql8.split('--> statement-breakpoint')
+      ...sql8.split('--> statement-breakpoint'),
+      ...sql9.split('--> statement-breakpoint')
     ]) {
       if (stmt.trim()) sqlite.exec(stmt);
     }

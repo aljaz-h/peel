@@ -50,6 +50,9 @@ const allowedCurrencies = new Set(SUPPORTED_CURRENCIES.map((c) => c.code));
 
 const LooksSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']),
+  themePreset: z.enum(['peel', 'mono', 'amoled']).default('peel'),
+  accentColor: z.enum(['lime', 'sky', 'amber', 'mint', 'coral']).default('lime'),
+  layoutWidth: z.enum(['narrow', 'comfortable', 'wide', 'full']).default('narrow'),
   currencyCode: z.string().refine((code) => allowedCurrencies.has(code), 'Invalid currency.'),
   blurAmounts: z.boolean(),
   comfortCushion: z.string().optional()
@@ -192,6 +195,9 @@ export const actions: Actions = {
 
     const parsed = LooksSchema.safeParse({
       theme: String(formData.get('theme') ?? 'dark'),
+      themePreset: String(formData.get('themePreset') ?? 'peel'),
+      accentColor: String(formData.get('accentColor') ?? 'lime'),
+      layoutWidth: String(formData.get('layoutWidth') ?? 'narrow'),
       currencyCode: String(formData.get('currencyCode') ?? 'EUR'),
       blurAmounts: formData.get('blurAmounts') === 'true',
       comfortCushion: formData.has('comfortCushion')
@@ -218,6 +224,9 @@ export const actions: Actions = {
     db.update(userSettings)
       .set({
         theme: parsed.data.theme,
+        themePreset: parsed.data.themePreset,
+        accentColor: parsed.data.accentColor,
+        layoutWidth: parsed.data.layoutWidth,
         currencyCode: currency.code,
         locale: currency.locale,
         blurAmounts: parsed.data.blurAmounts,
@@ -227,13 +236,16 @@ export const actions: Actions = {
       .where(eq(userSettings.ownerId, ownerId))
       .run();
 
-    cookies.set('peel_theme', parsed.data.theme, {
+    const cookieOpts = {
       path: '/',
       httpOnly: false,
-      sameSite: 'lax',
+      sameSite: 'lax' as const,
       secure: shouldUseSecureCookie(url, request.headers),
       maxAge: 60 * 60 * 24 * 365
-    });
+    };
+    cookies.set('peel_theme', parsed.data.theme, cookieOpts);
+    cookies.set('peel_preset', parsed.data.themePreset, cookieOpts);
+    cookies.set('peel_accent', parsed.data.accentColor, cookieOpts);
 
     return { looksSaved: true };
   },

@@ -4,7 +4,7 @@
   import '#lib/styles/base.css';
 
   import { invalidateAll, onNavigate } from '$app/navigation';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
   import AddExpenseModal from '#lib/components/features/AddExpenseModal.svelte';
   import AffordabilityModal from '#lib/components/features/AffordabilityModal.svelte';
@@ -26,7 +26,10 @@
   let { data, children }: Props = $props();
 
   $effect(() => {
-    preferences.hydrate(data.settings);
+    const settings = data.settings;
+    untrack(() => {
+      preferences.hydrate(settings);
+    });
   });
 
   // Smooth route transitions using View Transitions API (navbar stays still, skipped with reduced motion)

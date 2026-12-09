@@ -1,14 +1,17 @@
 /* ============================================================================
  * Peel Design Tokens
+ * Appearance = theme preset (peel | mono | amoled) x mode (dark | light | system)
+ *              x curated accent (lime | sky | amber | mint | coral; skipped in mono).
  * Strict palette: no purple, no gradients, no drop-shadow glass effects.
  * ============================================================================ */
 
 :root {
   color-scheme: dark;
 
-  /* Core palette — Dark (default) */
+  /* Core palette — Peel Dark (default) */
   --bg: #0f100e;
   --card: #1a1c18;
+  --card-border: transparent;
   --raised: #262923;
   --raised-hover: #30342c;
   --text: #f4f6ef;
@@ -20,6 +23,7 @@
   --coral: #ff8261;
   --coral-text: #ff8261;
   --ink: #14170c;
+  --brand-mark: var(--lime);
 
   /* Hairlines & focus */
   --border: rgba(244, 246, 239, 0.16);
@@ -31,10 +35,10 @@
   /* Switch thumb / track */
   --switch-off-bg: #32362e;
   --switch-off-knob: #f4f6ef;
-  --switch-on-bg: #bef25a;
-  --switch-on-knob: #14170c;
+  --switch-on-bg: var(--lime);
+  --switch-on-knob: var(--ink);
 
-  /* Toast (light pill on dark, ink pill on light — matching style guide) */
+  /* Toast (light pill on dark, ink pill on light) */
   --toast-bg: #f4f6ef;
   --toast-text: #14170c;
   --toast-btn-bg: #14170c;
@@ -58,6 +62,9 @@
   --gap-lg: 28px;
   --tap-min: 44px;
 
+  /* Layout width (Narrow default keeps exact 1200px layout) */
+  --shell-max-width: 1200px;
+
   /* Motion (140–300ms, never > 400ms, never delays input) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
@@ -68,13 +75,30 @@
   --dur-sheet: 260ms;
 }
 
-/* Light theme override */
-:root[data-theme='light'],
-:root:has(> head > meta[name='color-scheme'][content='light']) {
+/* Layout width tokens (ignored on phone via AppShell media query) */
+:root[data-width='narrow'] {
+  --shell-max-width: 1200px;
+}
+:root[data-width='comfortable'] {
+  --shell-max-width: 1440px;
+}
+:root[data-width='wide'] {
+  --shell-max-width: 1720px;
+}
+:root[data-width='full'] {
+  --shell-max-width: min(100%, 2200px);
+}
+
+/* ============================================================================
+ * Peel Light (only when preset is peel / unset, never overrides Mono or AMOLED)
+ * ============================================================================ */
+:root:not([data-preset='mono']):not([data-preset='amoled'])[data-theme='light'],
+:root:not([data-preset='mono']):not([data-preset='amoled']):has(> head > meta[name='color-scheme'][content='light']) {
   color-scheme: light;
 
   --bg: #f3f3ea;
   --card: #ffffff;
+  --card-border: transparent;
   --raised: #e9eadf;
   --raised-hover: #dfe0d3;
   --text: #171911;
@@ -86,6 +110,7 @@
   --coral: #ff8261;
   --coral-text: #b53517;
   --ink: #14170c;
+  --brand-mark: #14170c;
 
   --border: rgba(23, 25, 17, 0.18);
   --border-strong: rgba(23, 25, 17, 0.32);
@@ -95,22 +120,22 @@
 
   --switch-off-bg: #d4d6c8;
   --switch-off-knob: #ffffff;
-  --switch-on-bg: #bef25a;
-  --switch-on-knob: #14170c;
+  --switch-on-bg: var(--lime);
+  --switch-on-knob: var(--ink);
 
   --toast-bg: #171911;
   --toast-text: #f4f6ef;
-  --toast-btn-bg: #bef25a;
+  --toast-btn-bg: var(--lime);
   --toast-btn-text: #14170c;
 }
 
-/* System theme follows OS preference */
 @media (prefers-color-scheme: light) {
   :root[data-theme='system'] {
     color-scheme: light;
 
     --bg: #f3f3ea;
     --card: #ffffff;
+    --card-border: transparent;
     --raised: #e9eadf;
     --raised-hover: #dfe0d3;
     --text: #171911;
@@ -122,6 +147,7 @@
     --coral: #ff8261;
     --coral-text: #b53517;
     --ink: #14170c;
+    --brand-mark: #14170c;
 
     --border: rgba(23, 25, 17, 0.18);
     --border-strong: rgba(23, 25, 17, 0.32);
@@ -131,13 +157,187 @@
 
     --switch-off-bg: #d4d6c8;
     --switch-off-knob: #ffffff;
-    --switch-on-bg: #bef25a;
-    --switch-on-knob: #14170c;
+    --switch-on-bg: var(--lime);
+    --switch-on-knob: var(--ink);
 
     --toast-bg: #171911;
     --toast-text: #f4f6ef;
-    --toast-btn-bg: #bef25a;
+    --toast-btn-bg: var(--lime);
     --toast-btn-text: #14170c;
+  }
+}
+
+/* ============================================================================
+ * Curated Accents (Peel & AMOLED only; skipped in Mono)
+ * ============================================================================ */
+:root:not([data-preset='mono'])[data-accent='sky'] {
+  --lime: #6cc4ff;
+  --lime-hover: #85cfff;
+  --ink: #14170c;
+}
+:root:not([data-preset='mono'])[data-accent='amber'] {
+  --lime: #f5c451;
+  --lime-hover: #f8d06f;
+  --ink: #14170c;
+}
+:root:not([data-preset='mono'])[data-accent='mint'] {
+  --lime: #5ce1b8;
+  --lime-hover: #76e8c5;
+  --ink: #14170c;
+}
+:root:not([data-preset='mono'])[data-accent='coral'] {
+  --lime: #ff8261;
+  --lime-hover: #ff977a;
+  --ink: #14170c;
+}
+
+/* ============================================================================
+ * AMOLED (Dark only: true #000 background, near-black cards with thin borders)
+ * ============================================================================ */
+:root[data-preset='amoled'] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --card: #0a0a0a;
+  --card-border: rgba(244, 246, 239, 0.14);
+  --raised: #171717;
+  --raised-hover: #222222;
+  --text: #f4f6ef;
+  --muted: #a6aba0;
+  --sky: #6cc4ff;
+  --sky-text: #6cc4ff;
+  --coral: #ff8261;
+  --coral-text: #ff8261;
+  --ink: #14170c;
+  --brand-mark: var(--lime);
+
+  --border: rgba(244, 246, 239, 0.18);
+  --border-strong: rgba(244, 246, 239, 0.32);
+  --border-subtle: rgba(244, 246, 239, 0.12);
+  --focus-ring: #6cc4ff;
+  --scrim: rgba(0, 0, 0, 0.82);
+
+  --switch-off-bg: #262626;
+  --switch-off-knob: #f4f6ef;
+  --switch-on-bg: var(--lime);
+  --switch-on-knob: var(--ink);
+
+  --toast-bg: #f4f6ef;
+  --toast-text: #14170c;
+  --toast-btn-bg: #14170c;
+  --toast-btn-text: #f4f6ef;
+}
+
+/* ============================================================================
+ * Mono (Pure black & white, greys only — ignores accent color)
+ * ============================================================================ */
+:root[data-preset='mono'] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --card: #111111;
+  --card-border: rgba(255, 255, 255, 0.18);
+  --raised: #202020;
+  --raised-hover: #2e2e2e;
+  --text: #ffffff;
+  --muted: #b5b5b5;
+  --lime: #ffffff;
+  --lime-hover: #e5e5e5;
+  --sky: #d4d4d4;
+  --sky-text: #e5e5e5;
+  --coral: #b8b8b8;
+  --coral-text: #e5e5e5;
+  --ink: #000000;
+  --brand-mark: #ffffff;
+
+  --border: rgba(255, 255, 255, 0.24);
+  --border-strong: rgba(255, 255, 255, 0.45);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --focus-ring: #ffffff;
+  --scrim: rgba(0, 0, 0, 0.82);
+
+  --switch-off-bg: #333333;
+  --switch-off-knob: #ffffff;
+  --switch-on-bg: #ffffff;
+  --switch-on-knob: #000000;
+
+  --toast-bg: #ffffff;
+  --toast-text: #000000;
+  --toast-btn-bg: #000000;
+  --toast-btn-text: #ffffff;
+}
+
+:root[data-preset='mono'][data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --card: #f4f4f4;
+  --card-border: rgba(0, 0, 0, 0.16);
+  --raised: #e5e5e5;
+  --raised-hover: #d6d6d6;
+  --text: #000000;
+  --muted: #4a4a4a;
+  --lime: #000000;
+  --lime-hover: #222222;
+  --sky: #404040;
+  --sky-text: #1f1f1f;
+  --coral: #525252;
+  --coral-text: #1f1f1f;
+  --ink: #ffffff;
+  --brand-mark: #000000;
+
+  --border: rgba(0, 0, 0, 0.24);
+  --border-strong: rgba(0, 0, 0, 0.45);
+  --border-subtle: rgba(0, 0, 0, 0.14);
+  --focus-ring: #000000;
+  --scrim: rgba(0, 0, 0, 0.52);
+
+  --switch-off-bg: #c8c8c8;
+  --switch-off-knob: #ffffff;
+  --switch-on-bg: #000000;
+  --switch-on-knob: #ffffff;
+
+  --toast-bg: #000000;
+  --toast-text: #ffffff;
+  --toast-btn-bg: #ffffff;
+  --toast-btn-text: #000000;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-preset='mono'][data-theme='system'] {
+    color-scheme: light;
+
+    --bg: #ffffff;
+    --card: #f4f4f4;
+    --card-border: rgba(0, 0, 0, 0.16);
+    --raised: #e5e5e5;
+    --raised-hover: #d6d6d6;
+    --text: #000000;
+    --muted: #4a4a4a;
+    --lime: #000000;
+    --lime-hover: #222222;
+    --sky: #404040;
+    --sky-text: #1f1f1f;
+    --coral: #525252;
+    --coral-text: #1f1f1f;
+    --ink: #ffffff;
+    --brand-mark: #000000;
+
+    --border: rgba(0, 0, 0, 0.24);
+    --border-strong: rgba(0, 0, 0, 0.45);
+    --border-subtle: rgba(0, 0, 0, 0.14);
+    --focus-ring: #000000;
+    --scrim: rgba(0, 0, 0, 0.52);
+
+    --switch-off-bg: #c8c8c8;
+    --switch-off-knob: #ffffff;
+    --switch-on-bg: #000000;
+    --switch-on-knob: #ffffff;
+
+    --toast-bg: #000000;
+    --toast-text: #ffffff;
+    --toast-btn-bg: #ffffff;
+    --toast-btn-text: #000000;
   }
 }
 
@@ -149,20 +349,20 @@
   display: inline-flex;
 }
 
-:root[data-theme='light'] .logo-dark-only,
-:root:has(> head > meta[name='color-scheme'][content='light']) .logo-dark-only {
+:root[data-theme='light']:not([data-preset='amoled']) .logo-dark-only,
+:root:not([data-preset='amoled']):has(> head > meta[name='color-scheme'][content='light']) .logo-dark-only {
   display: none;
 }
-:root[data-theme='light'] .logo-light-only,
-:root:has(> head > meta[name='color-scheme'][content='light']) .logo-light-only {
+:root[data-theme='light']:not([data-preset='amoled']) .logo-light-only,
+:root:not([data-preset='amoled']):has(> head > meta[name='color-scheme'][content='light']) .logo-light-only {
   display: inline-flex;
 }
 
 @media (prefers-color-scheme: light) {
-  :root[data-theme='system'] .logo-dark-only {
+  :root[data-theme='system']:not([data-preset='amoled']) .logo-dark-only {
     display: none;
   }
-  :root[data-theme='system'] .logo-light-only {
+  :root[data-theme='system']:not([data-preset='amoled']) .logo-light-only {
     display: inline-flex;
   }
 }

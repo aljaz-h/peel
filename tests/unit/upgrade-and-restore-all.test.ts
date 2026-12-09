@@ -129,7 +129,7 @@ describe('Final verification: direct Batch-2 -> Batch-5 upgrade and all-features
         .filter((f) => f.includes('pre-migration'));
       const ftsHit = listTransactionsPage(upgraded, 'u-b2', { q: 'Groceries' }).items.length;
 
-      expect(afterMig).toBe(9);
+      expect(afterMig).toBe(10);
       expect(afterBal).toBe(beforeBal);
       expect(afterTx).toBe(beforeTx);
       expect(preBackups.length).toBeGreaterThanOrEqual(1);
@@ -137,7 +137,11 @@ describe('Final verification: direct Batch-2 -> Batch-5 upgrade and all-features
 
       upgraded.sqlite.close();
     } finally {
-      fs.rmSync(tmpUpgrade, { recursive: true, force: true });
+      try {
+        fs.rmSync(tmpUpgrade, { recursive: true, force: true });
+      } catch {
+        // ignore Windows temp lock on failure
+      }
     }
   });
 

@@ -263,6 +263,12 @@
     align-items: start;
   }
 
+  :global(:root[data-width='wide']) .stats-main,
+  :global(:root[data-width='full']) .stats-main {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+
   .chart-card,
   .cats-card {
     display: flex;

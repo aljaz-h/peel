@@ -109,6 +109,18 @@ export const userSettings = sqliteTable('user_settings', {
     .default(true),
   lastBackupError: text('last_backup_error'),
   lastBackupFailedAt: integer('last_backup_failed_at'),
+  // Batch 9 customization (defaults keep Peel theme, narrow layout, and current Home)
+  themePreset: text('theme_preset', { enum: ['peel', 'mono', 'amoled'] })
+    .notNull()
+    .default('peel'),
+  accentColor: text('accent_color', { enum: ['lime', 'sky', 'amber', 'mint', 'coral'] })
+    .notNull()
+    .default('lime'),
+  layoutWidth: text('layout_width', { enum: ['narrow', 'comfortable', 'wide', 'full'] })
+    .notNull()
+    .default('narrow'),
+  homeLayoutDesktop: text('home_layout_desktop'),
+  homeLayoutMobile: text('home_layout_mobile'),
   updatedAt: integer('updated_at').notNull()
 });
 

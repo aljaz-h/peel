@@ -51,7 +51,12 @@ const BackupSettingsSchema = z.object({
   quietHoursEnd: z.string().optional(),
   dailyDigestEnabled: z.boolean().optional(),
   dailyDigestHour: z.number().int().min(0).max(23).optional(),
-  calendarFeedHideAmounts: z.boolean().optional()
+  calendarFeedHideAmounts: z.boolean().optional(),
+  themePreset: z.enum(['peel', 'mono', 'amoled']).optional(),
+  accentColor: z.enum(['lime', 'sky', 'amber', 'mint', 'coral']).optional(),
+  layoutWidth: z.enum(['narrow', 'comfortable', 'wide', 'full']).optional(),
+  homeLayoutDesktop: z.string().nullable().optional(),
+  homeLayoutMobile: z.string().nullable().optional()
 });
 
 const BackupAccountSchema = z.object({
@@ -565,7 +570,12 @@ export function exportOwnerBackup(handle: DatabaseHandle, ownerId: string): Peel
       quietHoursEnd: settingsRow?.quietHoursEnd ?? '08:00',
       dailyDigestEnabled: settingsRow?.dailyDigestEnabled ?? false,
       dailyDigestHour: settingsRow?.dailyDigestHour ?? 8,
-      calendarFeedHideAmounts: settingsRow?.calendarFeedHideAmounts ?? true
+      calendarFeedHideAmounts: settingsRow?.calendarFeedHideAmounts ?? true,
+      themePreset: settingsRow?.themePreset ?? 'peel',
+      accentColor: settingsRow?.accentColor ?? 'lime',
+      layoutWidth: settingsRow?.layoutWidth ?? 'narrow',
+      homeLayoutDesktop: settingsRow?.homeLayoutDesktop ?? null,
+      homeLayoutMobile: settingsRow?.homeLayoutMobile ?? null
     },
     accounts: ownerAccounts,
     categories: ownerCategories,
@@ -781,6 +791,21 @@ export function restoreOwnerBackup(
         ...(parsed.settings.calendarFeedHideAmounts !== undefined
           ? { calendarFeedHideAmounts: parsed.settings.calendarFeedHideAmounts }
           : {}),
+        ...(parsed.settings.themePreset !== undefined
+          ? { themePreset: parsed.settings.themePreset }
+          : { themePreset: 'peel' }),
+        ...(parsed.settings.accentColor !== undefined
+          ? { accentColor: parsed.settings.accentColor }
+          : { accentColor: 'lime' }),
+        ...(parsed.settings.layoutWidth !== undefined
+          ? { layoutWidth: parsed.settings.layoutWidth }
+          : { layoutWidth: 'narrow' }),
+        ...(parsed.settings.homeLayoutDesktop !== undefined
+          ? { homeLayoutDesktop: parsed.settings.homeLayoutDesktop }
+          : { homeLayoutDesktop: null }),
+        ...(parsed.settings.homeLayoutMobile !== undefined
+          ? { homeLayoutMobile: parsed.settings.homeLayoutMobile }
+          : { homeLayoutMobile: null }),
         updatedAt: Date.now()
       })
       .where(eq(userSettings.ownerId, ownerId))

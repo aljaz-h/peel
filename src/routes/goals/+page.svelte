@@ -471,6 +471,11 @@
     gap: 20px;
   }
 
+  :global(:root[data-width='wide']) .goals-grid,
+  :global(:root[data-width='full']) .goals-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .goal-card {
     display: flex;
     flex-direction: column;

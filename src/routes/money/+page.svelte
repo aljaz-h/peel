@@ -1,5 +1,7 @@
 <script lang="ts">
   import { goto, invalidateAll } from '$app/navigation';
+  import ArrowDownLeft from 'phosphor-svelte/lib/ArrowDownLeft';
+  import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
   import Scales from 'phosphor-svelte/lib/Scales';
@@ -39,6 +41,8 @@
   let hasMore = $state(false);
   let loadingMore = $state(false);
   let importModalOpen = $state(false);
+  let showDetails = $state(false);
+  let selectedTx = $state<TransactionRow | null>(null);
   let activeReceipt = $state<{ id: string; description: string } | null>(null);
   let receiptModalOpen = $state(false);
   let enteringIds = $state<Set<string>>(new Set());
@@ -128,14 +132,26 @@
     { value: 'all', label: 'All time' }
   ]);
 
-  const tableColumns = [
-    { key: 'date', label: 'Date' },
-    { key: 'what', label: 'What' },
-    { key: 'category', label: 'Category' },
-    { key: 'account', label: 'Account' },
-    { key: 'amount', label: 'Amount', align: 'right' as const },
-    { key: 'actions', label: '', align: 'right' as const }
-  ] as const;
+  const tableColumns = $derived(
+    showDetails
+      ? ([
+          { key: 'date', label: 'Date' },
+          { key: 'what', label: 'What' },
+          { key: 'category', label: 'Category' },
+          { key: 'account', label: 'Account' },
+          { key: 'notes', label: 'Notes' },
+          { key: 'amount', label: 'Amount', align: 'right' as const },
+          { key: 'actions', label: '', align: 'right' as const }
+        ] as const)
+      : ([
+          { key: 'date', label: 'Date' },
+          { key: 'what', label: 'What' },
+          { key: 'category', label: 'Category' },
+          { key: 'account', label: 'Account' },
+          { key: 'amount', label: 'Amount', align: 'right' as const },
+          { key: 'actions', label: '', align: 'right' as const }
+        ] as const)
+  );
 
   function applyFilters(overrides?: {
     type?: 'all' | 'income' | 'expense';
@@ -377,8 +393,21 @@
           }}
         />
       </div>
+
+      <div class="filters__details">
+        <Button
+          variant={showDetails ? 'primary' : 'outline'}
+          size="sm"
+          ariaPressed={showDetails}
+          onclick={() => (showDetails = !showDetails)}
+        >
+          {showDetails ? 'Details: On' : 'Details'}
+        </Button>
+      </div>
     </search>
 
+    <div class="ledger-split" class:ledger-split--with-side={Boolean(selectedTx)}>
+      <div class="ledger-split__main">
     {#if items.length === 0}
       <EmptyState
         title="No entries match"
@@ -396,6 +425,8 @@
           <tr
             class:tx-row--enter={enteringIds.has(row.id)}
             class:tx-row--exit={exitingIds.has(row.id)}
+            class:tx-row--selected={selectedTx?.id === row.id}
+            onclick={() => (selectedTx = selectedTx?.id === row.id ? null : row)}
           >
             <td data-label="Date" class="cell-muted">
               {formatShortDate(row.date, preferences.locale)}
@@ -440,18 +471,30 @@
               {/if}
             </td>
             <td data-label="Account" class="cell-muted">{row.accountName}</td>
+            {#if showDetails}
+              <td data-label="Notes" class="cell-muted cell-notes">
+                {row.notes?.trim() || '—'}
+              </td>
+            {/if}
             <td
               data-label="Amount"
               class="cell-amount"
               class:cell-amount--income={row.type === 'income'}
             >
-              <MoneyAmount
-                cents={row.signedAmountCents}
-                currencyCode={preferences.currencyCode}
-                locale={preferences.locale}
-                showSign
-                blurred={preferences.blurAmounts}
-              />
+              <span class="amount-with-dir">
+                {#if row.type === 'income'}
+                  <ArrowDownLeft size={14} weight="bold" class="dir-icon" aria-hidden="true" />
+                {:else if row.type === 'expense'}
+                  <ArrowUpRight size={14} weight="bold" class="dir-icon" aria-hidden="true" />
+                {/if}
+                <MoneyAmount
+                  cents={row.signedAmountCents}
+                  currencyCode={preferences.currencyCode}
+                  locale={preferences.locale}
+                  showSign
+                  blurred={preferences.blurAmounts}
+                />
+              </span>
             </td>
             <td class="cell-actions">
               <div class="row-actions">
@@ -505,6 +548,37 @@
         {/if}
       </div>
     {/if}
+      </div>
+
+      {#if selectedTx}
+        <aside class="ledger-side-panel" aria-label="Selected entry details">
+          <div class="ledger-side-panel__head">
+            <h3>{selectedTx.description}</h3>
+            <Button variant="outline" size="sm" onclick={() => (selectedTx = null)}>Close</Button>
+          </div>
+          <p class="ledger-side-panel__amount font-display">
+            <MoneyAmount
+              cents={selectedTx.signedAmountCents}
+              currencyCode={preferences.currencyCode}
+              locale={preferences.locale}
+              showSign
+              blurred={preferences.blurAmounts}
+            />
+          </p>
+          <dl class="ledger-side-panel__meta">
+            <div><dt>Date</dt><dd>{formatShortDate(selectedTx.date, preferences.locale)}</dd></div>
+            <div><dt>Account</dt><dd>{selectedTx.accountName}</dd></div>
+            <div><dt>Type</dt><dd>{selectedTx.type}</dd></div>
+            {#if selectedTx.categoryName}
+              <div><dt>Category</dt><dd>{selectedTx.categoryName}</dd></div>
+            {/if}
+            {#if selectedTx.notes}
+              <div><dt>Notes</dt><dd>{selectedTx.notes}</dd></div>
+            {/if}
+          </dl>
+        </aside>
+      {/if}
+    </div>
   </section>
 
   <!-- Owed & owing -->
@@ -836,5 +910,95 @@
     transition:
       opacity var(--dur-fast) var(--ease-out),
       transform var(--dur-fast) var(--ease-out);
+  }
+
+  .filters__details {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .cell-notes {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .amount-with-dir {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .amount-with-dir :global(.dir-icon) {
+    opacity: 0.72;
+    flex-shrink: 0;
+  }
+
+  .ledger-split {
+    display: block;
+  }
+
+  .ledger-side-panel {
+    display: none;
+  }
+
+  :global(:root[data-width='wide']) .ledger-split--with-side,
+  :global(:root[data-width='full']) .ledger-split--with-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  :global(:root[data-width='wide']) .ledger-side-panel,
+  :global(:root[data-width='full']) .ledger-side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .ledger-side-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .ledger-side-panel__head h3 {
+    font-size: 1rem;
+  }
+
+  .ledger-side-panel__amount {
+    font-size: 1.75rem;
+    line-height: 1.1;
+  }
+
+  .ledger-side-panel__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+  }
+
+  .ledger-side-panel__meta > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.875rem;
+  }
+
+  .ledger-side-panel__meta dt {
+    color: var(--muted);
+  }
+
+  .ledger-side-panel__meta dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 500;
   }
 </style>

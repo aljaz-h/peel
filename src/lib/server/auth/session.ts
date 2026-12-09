@@ -79,6 +79,9 @@ export interface ValidatedSession {
     locale: string;
     timezone: string;
     theme: 'dark' | 'light' | 'system';
+    themePreset: 'peel' | 'mono' | 'amoled';
+    accentColor: 'lime' | 'sky' | 'amber' | 'mint' | 'coral';
+    layoutWidth: 'narrow' | 'comfortable' | 'wide' | 'full';
     blurAmounts: boolean;
   };
   renewedExpiresAt: number | null;
@@ -102,6 +105,9 @@ export function validateSessionToken(
       locale: userSettings.locale,
       timezone: userSettings.timezone,
       theme: userSettings.theme,
+      themePreset: userSettings.themePreset,
+      accentColor: userSettings.accentColor,
+      layoutWidth: userSettings.layoutWidth,
       blurAmounts: userSettings.blurAmounts
     })
     .from(sessions)
@@ -137,6 +143,9 @@ export function validateSessionToken(
       locale: row.locale ?? 'en-IE',
       timezone: row.timezone ?? 'UTC',
       theme: row.theme ?? 'dark',
+      themePreset: row.themePreset ?? 'peel',
+      accentColor: row.accentColor ?? 'lime',
+      layoutWidth: row.layoutWidth ?? 'narrow',
       blurAmounts: row.blurAmounts ?? false
     },
     renewedExpiresAt,

@@ -120,18 +120,36 @@ html.theme-transitioning .field__input {
 /* Card primitive */
 .peel-card {
   background-color: var(--card);
+  border: 1px solid var(--card-border, transparent);
   border-radius: var(--radius-card);
   padding: var(--pad-card);
 }
 
 .peel-card--lime {
   background-color: var(--lime);
+  border-color: transparent;
   color: var(--ink);
 }
 
 .peel-card--coral {
   background-color: var(--coral);
+  border-color: transparent;
   color: var(--ink);
+}
+
+/* Mono non-color signifiers: error/warning cards & income states use shape/weight/border */
+:root[data-preset='mono'] .peel-card--coral {
+  border: 2px dashed var(--text);
+}
+
+:root[data-preset='mono'] .field--error .field__input {
+  border-style: dashed;
+  border-width: 2px;
+}
+
+:root[data-preset='mono'] .field__error {
+  text-decoration: underline;
+  font-weight: 700;
 }
 
 /* Sonner toast styling matching Peel Style Guide */

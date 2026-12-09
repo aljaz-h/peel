@@ -12,6 +12,7 @@
   let { points }: Props = $props();
 
   const patternId = 'peel-forecast-stripes';
+  const negPatternId = 'peel-forecast-neg';
   let hovered = $state<ForecastPoint | null>(null);
 
   const chartData = $derived(
@@ -46,6 +47,16 @@
             <rect width="10" height="10" fill="var(--card)" />
             <rect width="4.5" height="10" fill="var(--sky)" />
           </pattern>
+          <pattern
+            id={negPatternId}
+            width="8"
+            height="8"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(-45)"
+          >
+            <rect width="8" height="8" fill="var(--coral)" />
+            <line x1="0" y1="0" x2="0" y2="8" stroke="var(--ink)" stroke-width="2" />
+          </pattern>
         </defs>
 
         {#each chartData as pt (pt.date)}
@@ -54,12 +65,16 @@
             radius={10}
             rounded="all"
             fill={pt.balanceCents < 0
-              ? 'var(--coral)'
+              ? `url(#${negPatternId})`
               : pt.isForecast
                 ? `url(#${patternId})`
                 : 'var(--lime)'}
-            stroke={pt.isForecast && pt.balanceCents >= 0 ? 'var(--sky)' : 'none'}
-            strokeWidth={pt.isForecast && pt.balanceCents >= 0 ? 1 : 0}
+            stroke={pt.balanceCents < 0
+              ? 'var(--coral-text)'
+              : pt.isForecast
+                ? 'var(--sky)'
+                : 'none'}
+            strokeWidth={pt.isForecast || pt.balanceCents < 0 ? 1.5 : 0}
             onpointerenter={() => (hovered = pt)}
             onpointerleave={() => (hovered = null)}
           />

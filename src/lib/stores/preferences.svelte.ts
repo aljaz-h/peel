@@ -1,7 +1,21 @@
-export type ThemeChoice = 'dark' | 'light' | 'system';
+import {
+  isLayoutWidth,
+  resolveColorSchemeMeta,
+  resolveThemeColorHex,
+  type AccentColor,
+  type LayoutWidth,
+  type ThemeMode,
+  type ThemePreset
+} from '#lib/domain/appearance';
+
+export type ThemeChoice = ThemeMode;
 
 class PreferencesStore {
-  theme = $state<ThemeChoice>('dark');
+  theme = $state<ThemeMode>('dark');
+  themePreset = $state<ThemePreset>('peel');
+  accentColor = $state<AccentColor>('lime');
+  layoutWidth = $state<LayoutWidth>('narrow');
+  deviceWidthOverride = $state<LayoutWidth | null>(null);
   blurAmounts = $state<boolean>(false);
   reduceMotion = $state<boolean>(false);
   systemPrefersReducedMotion = $state<boolean>(false);
@@ -13,18 +27,34 @@ class PreferencesStore {
   private motionMediaBound = false;
 
   hydrate(initial: {
-    theme: ThemeChoice;
+    theme: ThemeMode;
+    themePreset?: ThemePreset;
+    accentColor?: AccentColor;
+    layoutWidth?: LayoutWidth;
     blurAmounts: boolean;
     currencyCode: string;
     locale: string;
     timezone: string;
   }) {
     this.theme = initial.theme;
+    this.themePreset = initial.themePreset ?? 'peel';
+    this.accentColor = initial.accentColor ?? 'lime';
+    this.layoutWidth = initial.layoutWidth ?? 'narrow';
     this.blurAmounts = initial.blurAmounts;
     this.currencyCode = initial.currencyCode;
     this.locale = initial.locale;
     this.timezone = initial.timezone;
-    this.applyThemeToDocument(initial.theme, false);
+
+    if (typeof window !== 'undefined') {
+      try {
+        const devWidth = localStorage.getItem('peel_width_device');
+        this.deviceWidthOverride = isLayoutWidth(devWidth) ? devWidth : null;
+      } catch {
+        this.deviceWidthOverride = null;
+      }
+    }
+
+    this.applyAppearanceToDocument(false);
     this.initMotionPreference();
   }
 
@@ -55,6 +85,19 @@ class PreferencesStore {
     return this.reduceMotion;
   }
 
+  get effectiveWidth(): LayoutWidth {
+    return this.deviceWidthOverride ?? this.layoutWidth;
+  }
+
+  get effectiveTheme(): 'dark' | 'light' {
+    if (this.themePreset === 'amoled') return 'dark';
+    if (this.theme === 'dark' || this.theme === 'light') return this.theme;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      return 'light';
+    }
+    return 'dark';
+  }
+
   applyReduceMotionToDocument(next: boolean) {
     if (typeof document === 'undefined') return;
     if (next) {
@@ -74,15 +117,7 @@ class PreferencesStore {
     }
   }
 
-  get effectiveTheme(): 'dark' | 'light' {
-    if (this.theme === 'dark' || this.theme === 'light') return this.theme;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      return 'light';
-    }
-    return 'dark';
-  }
-
-  applyThemeToDocument(next: ThemeChoice, animate = false) {
+  applyAppearanceToDocument(animate = false) {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     if (animate && !this.effectiveReducedMotion) {
@@ -93,31 +128,42 @@ class PreferencesStore {
         this.themeTransitionTimer = null;
       }, 240);
     }
-    root.setAttribute('data-theme', next);
+
+    root.setAttribute('data-theme', this.theme);
+    root.setAttribute('data-preset', this.themePreset);
+    root.setAttribute('data-accent', this.accentColor);
+    root.setAttribute('data-width', this.effectiveWidth);
+
     const metaScheme = document.querySelector('meta[name="color-scheme"]');
     if (metaScheme) {
-      metaScheme.setAttribute('content', next === 'system' ? 'light dark' : next);
+      metaScheme.setAttribute('content', resolveColorSchemeMeta(this.themePreset, this.theme));
     }
+
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      const resolved =
-        next === 'light' ||
-        (next === 'system' &&
-          typeof window !== 'undefined' &&
-          window.matchMedia('(prefers-color-scheme: light)').matches)
-          ? '#F3F3EA'
-          : '#0F100E';
-      metaTheme.setAttribute('content', resolved);
+      const resolvedMode: ThemeMode =
+        this.theme === 'system'
+          ? typeof window !== 'undefined' &&
+            window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark'
+          : this.theme;
+      metaTheme.setAttribute('content', resolveThemeColorHex(this.themePreset, resolvedMode));
     }
   }
 
-  async setTheme(next: ThemeChoice, persist = true) {
+  applyThemeToDocument(next: ThemeMode, animate = false) {
     this.theme = next;
-    this.applyThemeToDocument(next, true);
+    this.applyAppearanceToDocument(animate);
+  }
+
+  async setTheme(next: ThemeMode, persist = true) {
+    this.theme = next;
+    this.applyAppearanceToDocument(true);
     try {
       localStorage.setItem('peel_theme', next);
     } catch {
-      // ignore storage errors
+      // ignore
     }
     if (persist) {
       await fetch('/api/preferences', {
@@ -128,8 +174,77 @@ class PreferencesStore {
     }
   }
 
+  async setThemePreset(next: ThemePreset, persist = true) {
+    this.themePreset = next;
+    this.applyAppearanceToDocument(true);
+    if (persist) {
+      await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ themePreset: next })
+      }).catch(() => {});
+    }
+  }
+
+  async setAccentColor(next: AccentColor, persist = true) {
+    this.accentColor = next;
+    this.applyAppearanceToDocument(true);
+    if (persist) {
+      await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accentColor: next })
+      }).catch(() => {});
+    }
+  }
+
+  async setLayoutWidth(next: LayoutWidth, persist = true) {
+    this.layoutWidth = next;
+    this.applyAppearanceToDocument(false);
+    if (persist) {
+      await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ layoutWidth: next })
+      }).catch(() => {});
+    }
+  }
+
+  setDeviceWidthOverride(next: LayoutWidth | null) {
+    this.deviceWidthOverride = next;
+    if (typeof document !== 'undefined') {
+      if (next) {
+        document.cookie = `peel_width=${next}; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`;
+      } else {
+        document.cookie = 'peel_width=; path=/; max-age=0; SameSite=Lax';
+      }
+    }
+    try {
+      if (next) {
+        localStorage.setItem('peel_width_device', next);
+      } else {
+        localStorage.removeItem('peel_width_device');
+      }
+    } catch {
+      // ignore
+    }
+    this.applyAppearanceToDocument(false);
+  }
+
   async toggleLightDark() {
-    const target: ThemeChoice = this.effectiveTheme === 'dark' ? 'light' : 'dark';
+    if (this.themePreset === 'amoled') {
+      // AMOLED is dark-only; switching to light returns to Peel Light
+      this.themePreset = 'peel';
+      this.theme = 'light';
+      this.applyAppearanceToDocument(true);
+      await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ themePreset: 'peel', theme: 'light' })
+      }).catch(() => {});
+      return;
+    }
+    const target: ThemeMode = this.effectiveTheme === 'dark' ? 'light' : 'dark';
     await this.setTheme(target, true);
   }
 

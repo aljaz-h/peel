@@ -23,3 +23,8 @@
   - **Code quality**: Remove dead code & duplication, split oversized files, remove unexplained `any`.
   - **Usability**: Keyboard-only, screen-reader labels, dark/light contrast, `prefers-reduced-motion`, empty states, small phones.
   - **Operations**: Non-root container, pinned `amd64` base image, app version & `CHANGELOG.md`, single tested update/rollback + clean-machine restore procedure.
+- **Batch 9: Customization**:
+  - **Themes**: `appearance = theme x mode` (`Peel` dark/light, `Mono` pure black & white with non-color signifiers, `AMOLED` true `#000` dark with thin card borders and lime accent), `System` mode support, curated accent picker (no purple, no gradients; skipped in Mono), WCAG AA contrast verified across all combinations, zero-flash SSR cookie rendering, and live theme preview picker in Settings.
+  - **Layout width**: `Narrow` (default), `Comfortable`, `Wide`, and `Full` per user with optional per-device override (ignored on phone), animated smoothly, with real wide layouts across Home, Money (optional Details columns + selected-row side panel), Subs (optional Details columns + multi-column grid), Stats (side-by-side charts), and Goals (multi-column cards).
+  - **Customizable Home**: Edit mode (`Customize`) with drag/keyboard reorder (`svelte-dnd-action`), show/hide, size (`S`/`M`/`L`), separate desktop and phone layouts, confirmable "Reset to default", and an extensible 1-file-per-widget registry covering 15 widgets (Safe to spend always present; optional feature widgets shown only when enabled).
+  - **Backup & restore**: Theme preset, accent, layout width, and Home desktop/mobile layouts included in backup/restore while keeping older backups compatible.

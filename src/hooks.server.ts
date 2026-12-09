@@ -2,6 +2,18 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { count } from 'drizzle-orm';
 import { SESSION_COOKIE_NAME } from '#lib/config';
+import {
+  isAccentColor,
+  isLayoutWidth,
+  isThemeMode,
+  isThemePreset,
+  resolveColorSchemeMeta,
+  resolveThemeColorHex,
+  type AccentColor,
+  type LayoutWidth,
+  type ThemeMode,
+  type ThemePreset
+} from '#lib/domain/appearance';
 import { checkSlidingRateLimit } from '#lib/server/auth/api-rate-limit';
 import {
   clearSessionCookie,
@@ -33,6 +45,9 @@ if (!shutdownRegistered && !process.env.VITEST) {
 }
 
 const THEME_COOKIE = 'peel_theme';
+const PRESET_COOKIE = 'peel_preset';
+const ACCENT_COOKIE = 'peel_accent';
+const WIDTH_COOKIE = 'peel_width';
 
 function hasAnyUser(): boolean {
   const db = getDb();
@@ -40,16 +55,28 @@ function hasAnyUser(): boolean {
   return (row?.total ?? 0) > 0;
 }
 
-function resolveThemeCookie(raw: string | undefined): 'dark' | 'light' | 'system' {
-  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
-  return 'dark';
+function resolveThemeCookie(raw: string | undefined): ThemeMode {
+  return isThemeMode(raw) ? raw : 'dark';
+}
+
+function resolvePresetCookie(raw: string | undefined): ThemePreset {
+  return isThemePreset(raw) ? raw : 'peel';
+}
+
+function resolveAccentCookie(raw: string | undefined): AccentColor {
+  return isAccentColor(raw) ? raw : 'lime';
+}
+
+function resolveWidthCookie(raw: string | undefined): LayoutWidth | null {
+  return isLayoutWidth(raw) ? raw : null;
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
   const db = getDb();
   const secure = shouldUseSecureCookie(event.url, event.request.headers);
 
-  // Default locals
+  // Default locals (from cookies for zero-flash SSR even before login)
+  const deviceWidthCookie = resolveWidthCookie(event.cookies.get(WIDTH_COOKIE));
   event.locals.user = null;
   event.locals.sessionId = null;
   event.locals.settings = {
@@ -57,6 +84,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     locale: 'en-IE',
     timezone: 'UTC',
     theme: resolveThemeCookie(event.cookies.get(THEME_COOKIE)),
+    themePreset: resolvePresetCookie(event.cookies.get(PRESET_COOKIE)),
+    accentColor: resolveAccentCookie(event.cookies.get(ACCENT_COOKIE)),
+    layoutWidth: deviceWidthCookie ?? 'narrow',
     blurAmounts: false
   };
 
@@ -163,15 +193,21 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   const theme = event.locals.settings.theme;
+  const preset = event.locals.settings.themePreset;
+  const accent = event.locals.settings.accentColor;
+  const effectiveWidth = deviceWidthCookie ?? event.locals.settings.layoutWidth;
   event.locals.themeResolved = theme;
 
-  const colorScheme = theme === 'system' ? 'light dark' : theme;
-  const themeColor = theme === 'light' ? '#F3F3EA' : '#0F100E';
+  const colorScheme = resolveColorSchemeMeta(preset, theme);
+  const themeColor = resolveThemeColorHex(preset, theme);
 
   const response = await resolve(event, {
     transformPageChunk: ({ html }) =>
       html
         .replace('%peel.theme%', theme)
+        .replace('%peel.preset%', preset)
+        .replace('%peel.accent%', accent)
+        .replace('%peel.width%', effectiveWidth)
         .replace('%peel.colorScheme%', colorScheme)
         .replace('%peel.themeColor%', themeColor)
   });

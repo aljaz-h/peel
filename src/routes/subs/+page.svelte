@@ -135,14 +135,31 @@
     return null;
   });
 
-  const tableColumns = [
-    { key: 'name', label: 'Name' },
-    { key: 'next', label: 'Next charge' },
-    { key: 'repeats', label: 'Repeats' },
-    { key: 'status', label: 'Status' },
-    { key: 'price', label: 'Price', align: 'right' as const },
-    { key: 'actions', label: '', align: 'right' as const }
-  ] as const;
+  let showDetails = $state(false);
+
+  const accountNameMap = $derived(new Map(data.accounts.map((a) => [a.id, a.name])));
+
+  const tableColumns = $derived(
+    showDetails
+      ? ([
+          { key: 'name', label: 'Name' },
+          { key: 'next', label: 'Next charge' },
+          { key: 'repeats', label: 'Repeats' },
+          { key: 'trackFrom', label: 'Track from' },
+          { key: 'account', label: 'Account' },
+          { key: 'status', label: 'Status' },
+          { key: 'price', label: 'Price', align: 'right' as const },
+          { key: 'actions', label: '', align: 'right' as const }
+        ] as const)
+      : ([
+          { key: 'name', label: 'Name' },
+          { key: 'next', label: 'Next charge' },
+          { key: 'repeats', label: 'Repeats' },
+          { key: 'status', label: 'Status' },
+          { key: 'price', label: 'Price', align: 'right' as const },
+          { key: 'actions', label: '', align: 'right' as const }
+        ] as const)
+  );
 
   function openNew(defaultKind: RecurringKind = 'subscription') {
     editing = null;
@@ -427,9 +444,19 @@
         options={filterSegments}
         bind:value={kindFilter}
       />
-      <Button variant="outline" size="sm" onclick={() => openNew('income')}>
-        + Add paycheck / payday
-      </Button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <Button
+          variant={showDetails ? 'primary' : 'outline'}
+          size="sm"
+          ariaPressed={showDetails}
+          onclick={() => (showDetails = !showDetails)}
+        >
+          {showDetails ? 'Details: On' : 'Details'}
+        </Button>
+        <Button variant="outline" size="sm" onclick={() => openNew('income')}>
+          + Add paycheck / payday
+        </Button>
+      </div>
     </div>
 
     {#if filteredRules.length === 0}
@@ -464,6 +491,14 @@
               {/if}
             </td>
             <td data-label="Repeats" class="cell-muted">{freqLabel(rule.frequency)}</td>
+            {#if showDetails}
+              <td data-label="Track from" class="cell-muted">
+                {formatShortDate(rule.trackFromDate, preferences.locale)}
+              </td>
+              <td data-label="Account" class="cell-muted">
+                {accountNameMap.get(rule.accountId) ?? '—'}
+              </td>
+            {/if}
             <td data-label="Status">
               <Chip tone={badge.tone}>{badge.label}</Chip>
             </td>

@@ -408,9 +408,11 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    max-width: 1200px;
+    max-width: var(--shell-max-width, 1200px);
+    width: 100%;
     margin: 0 auto;
     padding: 0 24px;
+    transition: max-width var(--dur-base) var(--ease-out);
   }
 
   .desktop-header {

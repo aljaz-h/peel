@@ -2,6 +2,11 @@
 
 All notable changes to Peel are documented here.
 
+## v0.9.0 — Batch 9: Customization (`batch-9`)
+- **Themes**: Added `appearance = theme x mode` (`Peel` dark/light, `Mono` pure black & white with non-color signifiers, `AMOLED` true `#000` dark with thin card borders), curated accent colour picker (skipped in Mono), zero-flash SSR cookie rendering, WCAG AA contrast verification across all combinations, and live theme previews in Settings.
+- **Layout width**: Added `Narrow` (default), `Comfortable`, `Wide`, and `Full` desktop layout modes with optional per-device override, smooth width transition, and wide layouts for Home, Money (Details toggle + selected-entry side panel), Subs (Details toggle), Stats, and Goals.
+- **Customizable Home**: Added `Customize` edit mode with drag/keyboard reorder (`svelte-dnd-action`), show/hide (with Safe to spend always on), `S`/`M`/`L` sizing, separate desktop and phone layouts, confirmable reset to default, and a 15-widget modular architecture. Included all new appearance and Home layout settings in backup and restore.
+
 ## v0.8.0 — Batch 8: Hardening
 - **Security**: Added strict `Content-Security-Policy` (`frame-ancestors 'none'`), eliminated the sole `{@html}` directive (QR renders as `data:image/svg+xml` `<img>`), added sliding-window IP rate limiting on `/api/v1/*`, `/api/mcp`, `/api/calendar/*`, and `/api/auth/passkey/login-verify`, added pre-read size limits on upload/import endpoints, and graceful error handling for wrong/rotated `SECRETS_KEY`.
 - **Money & Data Integrity**: Fixed split-transaction editing so `sum(splits) === abs(signed_amount_cents)` is always preserved (and stale splits are cleared when switching back to single category); permanent delete & empty trash now unlink receipt files on disk; added `scripts/check-integrity.mjs` (`npm run db:check`).
