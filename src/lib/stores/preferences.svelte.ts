@@ -1,3 +1,4 @@
+import { invalidateAll } from '$app/navigation';
 import {
   isLayoutWidth,
   resolveColorSchemeMeta,
@@ -157,6 +158,21 @@ class PreferencesStore {
     this.applyAppearanceToDocument(animate);
   }
 
+  private async persistPreferences(payload: Record<string, unknown>) {
+    try {
+      const res = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        await invalidateAll().catch(() => {});
+      }
+    } catch {
+      // Offline: keep optimistic client state
+    }
+  }
+
   async setTheme(next: ThemeMode, persist = true) {
     this.theme = next;
     this.applyAppearanceToDocument(true);
@@ -166,11 +182,7 @@ class PreferencesStore {
       // ignore
     }
     if (persist) {
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ theme: next })
-      }).catch(() => {});
+      await this.persistPreferences({ theme: next });
     }
   }
 
@@ -178,11 +190,7 @@ class PreferencesStore {
     this.themePreset = next;
     this.applyAppearanceToDocument(true);
     if (persist) {
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ themePreset: next })
-      }).catch(() => {});
+      await this.persistPreferences({ themePreset: next });
     }
   }
 
@@ -190,11 +198,7 @@ class PreferencesStore {
     this.accentColor = next;
     this.applyAppearanceToDocument(true);
     if (persist) {
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ accentColor: next })
-      }).catch(() => {});
+      await this.persistPreferences({ accentColor: next });
     }
   }
 
@@ -202,11 +206,7 @@ class PreferencesStore {
     this.layoutWidth = next;
     this.applyAppearanceToDocument(false);
     if (persist) {
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ layoutWidth: next })
-      }).catch(() => {});
+      await this.persistPreferences({ layoutWidth: next });
     }
   }
 
@@ -237,11 +237,7 @@ class PreferencesStore {
       this.themePreset = 'peel';
       this.theme = 'light';
       this.applyAppearanceToDocument(true);
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ themePreset: 'peel', theme: 'light' })
-      }).catch(() => {});
+      await this.persistPreferences({ themePreset: 'peel', theme: 'light' });
       return;
     }
     const target: ThemeMode = this.effectiveTheme === 'dark' ? 'light' : 'dark';
@@ -251,11 +247,7 @@ class PreferencesStore {
   async setBlurAmounts(next: boolean, persist = true) {
     this.blurAmounts = next;
     if (persist) {
-      await fetch('/api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ blurAmounts: next })
-      }).catch(() => {});
+      await this.persistPreferences({ blurAmounts: next });
     }
   }
 

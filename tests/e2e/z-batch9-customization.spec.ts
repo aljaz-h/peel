@@ -38,6 +38,19 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   expect(rawHtml).toContain('data-preset="mono"');
   await expect(page.locator('html')).toHaveAttribute('data-preset', 'mono');
 
+  // 2b. Navigate away via client-side nav (Home -> Money -> Goals -> back to Settings) and verify Mono stays selected!
+  const nav = page.locator('nav[aria-label="Primary"]');
+  await nav.getByRole('link', { name: 'Home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await nav.getByRole('link', { name: 'Money' }).click();
+  await expect(page).toHaveURL(/\/money/);
+  await nav.getByRole('link', { name: 'Goals' }).click();
+  await expect(page).toHaveURL(/\/goals/);
+  await page.locator('header.desktop-header').getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(page.getByRole('radio', { name: /Mono/i })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: /Peel/i })).toHaveAttribute('aria-checked', 'false');
+
   // 3. Switch to AMOLED + Mint accent + Wide width -> verify persistence across reload
   await page.getByRole('radio', { name: /AMOLED/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-preset', 'amoled');

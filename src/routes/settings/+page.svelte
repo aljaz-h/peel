@@ -245,12 +245,12 @@
   }
 
   $effect(() => {
-    theme = data.settings.theme;
-    themePreset = data.settings.themePreset;
-    accentColor = data.settings.accentColor;
-    layoutWidth = data.settings.layoutWidth;
+    theme = preferences.theme;
+    themePreset = preferences.themePreset;
+    accentColor = preferences.accentColor;
+    layoutWidth = preferences.layoutWidth;
     currencyCode = data.settings.currencyCode;
-    blurAmounts = data.settings.blurAmounts;
+    blurAmounts = preferences.blurAmounts;
     comfortCushion = (data.comfortCents / 100).toFixed(2);
   });
 
