@@ -78,6 +78,58 @@
       .filter((x): x is { label: string; href: string } => Boolean(x))
   );
 
+  function isWidgetRendered(w: HomeWidgetConfig): boolean {
+    if (w.id === 'low-point-warning') return showLowPoint;
+    if (w.id === 'category-limits') return data.activeLimitAlerts.length > 0;
+    if (w.id === 'weekly-checkin') return data.weeklyCheckin.due;
+    if (isCollapsibleEmpty(w.id)) return false;
+    return true;
+  }
+
+  const packedCustomWidgets = $derived.by(() => {
+    const isWide =
+      preferences.effectiveWidth === 'wide' || preferences.effectiveWidth === 'full';
+    const baseSpan = (size: HomeWidgetConfig['size']): number => {
+      if (size === 'lg') return isWide ? 8 : 12;
+      if (size === 'md') return 6;
+      return 4;
+    };
+
+    const rendered = visibleCustomWidgets.filter(isWidgetRendered);
+    const rows: Array<Array<{ widget: HomeWidgetConfig; span: number }>> = [];
+    let currentRow: Array<{ widget: HomeWidgetConfig; span: number }> = [];
+    let currentSum = 0;
+
+    for (const widget of rendered) {
+      const span = baseSpan(widget.size);
+      if (currentRow.length > 0 && currentSum + span > 12) {
+        rows.push(currentRow);
+        currentRow = [];
+        currentSum = 0;
+      }
+      currentRow.push({ widget, span });
+      currentSum += span;
+    }
+    if (currentRow.length > 0) rows.push(currentRow);
+
+    // Expand every row cleanly to exact 12 columns so no row leaves dead right-side space
+    const result: Array<{ widget: HomeWidgetConfig; span: number }> = [];
+    for (const row of rows) {
+      const sum = row.reduce((acc, item) => acc + item.span, 0);
+      if (sum < 12) {
+        let extra = 12 - sum;
+        let idx = 0;
+        while (extra > 0) {
+          row[idx % row.length]!.span += 1;
+          extra -= 1;
+          idx += 1;
+        }
+      }
+      result.push(...row);
+    }
+    return result;
+  });
+
   const collapsedDefaultEmpty = $derived.by(() => {
     const out: Array<{ label: string; href: string }> = [];
     if (data.comingUp.length === 0) out.push({ label: 'Coming up', href: '/subs' });
@@ -232,9 +284,9 @@
 
   {#if isCustomActive}
     <div class="home-custom-grid">
-      {#each visibleCustomWidgets as widget (widget.id)}
+      {#each packedCustomWidgets as { widget, span } (widget.id)}
+        <div class="home-slot" style:--slot-span={span}>
         {#if widget.id === 'safe-to-spend'}
-          <div class="home-slot home-slot--{widget.size}">
             <section
               class="peel-card hero-card"
               class:peel-card--lime={!isNegative}
@@ -278,9 +330,7 @@
                 </span>
               </div>
             </section>
-          </div>
-        {:else if widget.id === 'low-point-warning' && showLowPoint}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'low-point-warning'}
             <section class="peel-card low-point-card" aria-labelledby="low-point-heading-custom">
               <div class="low-point-banner">
                 <p id="low-point-heading-custom" class="low-point-banner__amount font-display tabular-nums">
@@ -302,9 +352,7 @@
                 </Button>
               </div>
             </section>
-          </div>
         {:else if widget.id === 'month-forecast'}
-          <div class="home-slot home-slot--{widget.size}">
             <section bind:this={forecastSectionEl} class="peel-card forecast-card" aria-labelledby="forecast-heading-custom">
               <div class="card-head">
                 <h2 id="forecast-heading-custom">What’s next</h2>
@@ -324,47 +372,39 @@
               </div>
               <ForecastChart points={data.forecast} />
             </section>
-          </div>
-        {:else if widget.id === 'upcoming-bills' && data.comingUp.length > 0}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'upcoming-bills'}
             <section class="peel-card coming-card" aria-labelledby="coming-heading-custom">
               <div class="card-head">
                 <h2 id="coming-heading-custom">Coming up</h2>
                 <a href="/subs" class="muted-link">next 7 days</a>
               </div>
-              {#if data.comingUp.length === 0}
-                <p class="empty-copy">Nothing due in the next 7 days.</p>
-              {:else}
-                <div class="coming-list">
-                  {#each data.comingUp as item (item.ruleId + item.originalDueDate)}
-                    {@const badge = dateBadgeParts(item.dueDate)}
-                    <a href="/subs" class="coming-row">
-                      <div class="coming-row__left">
-                        <div class="date-badge">
-                          <span class="date-badge__day tabular-nums">{badge.day}</span>
-                          <span class="date-badge__mon">{badge.mon}</span>
-                        </div>
-                        <div>
-                          <p class="coming-row__name">{item.name}</p>
-                          <p class="coming-row__sub">{item.subtitle}</p>
-                        </div>
+              <div class="coming-list">
+                {#each data.comingUp as item (item.ruleId + item.originalDueDate)}
+                  {@const badge = dateBadgeParts(item.dueDate)}
+                  <a href="/subs" class="coming-row">
+                    <div class="coming-row__left">
+                      <div class="date-badge">
+                        <span class="date-badge__day tabular-nums">{badge.day}</span>
+                        <span class="date-badge__mon">{badge.mon}</span>
                       </div>
-                      <strong class="tabular-nums">
-                        <MoneyAmount
-                          cents={item.amountCents}
-                          currencyCode={preferences.currencyCode}
-                          locale={preferences.locale}
-                          blurred={preferences.blurAmounts}
-                        />
-                      </strong>
-                    </a>
-                  {/each}
-                </div>
-              {/if}
+                      <div>
+                        <p class="coming-row__name">{item.name}</p>
+                        <p class="coming-row__sub">{item.subtitle}</p>
+                      </div>
+                    </div>
+                    <strong class="tabular-nums">
+                      <MoneyAmount
+                        cents={item.amountCents}
+                        currencyCode={preferences.currencyCode}
+                        locale={preferences.locale}
+                        blurred={preferences.blurAmounts}
+                      />
+                    </strong>
+                  </a>
+                {/each}
+              </div>
             </section>
-          </div>
         {:else if widget.id === 'spending-this-month'}
-          <div class="home-slot home-slot--{widget.size}">
             <section class="peel-card month-card" aria-labelledby="month-heading-custom">
               <div class="card-head">
                 <h2 id="month-heading-custom">{monthLabel}</h2>
@@ -385,37 +425,29 @@
                 ariaLabel="{monthLabel}: spent, bills due, and free money"
               />
             </section>
-          </div>
-        {:else if widget.id === 'goals' && data.topGoals.length > 0}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'goals'}
             <section class="peel-card goals-card" aria-labelledby="home-goals-heading-custom">
               <div class="card-head">
                 <h2 id="home-goals-heading-custom">Goals</h2>
                 <a href="/goals" class="muted-link">View all</a>
               </div>
-              {#if data.topGoals.length === 0}
-                <p class="empty-copy">No goals yet. <a href="/goals" class="inline-link">Pick something to save for</a>.</p>
-              {:else}
-                <div class="goals-list">
-                  {#each data.topGoals as goal (goal.id)}
-                    <a href="/goals" class="goal-item">
-                      <div class="goal-item__head">
-                        <span class="goal-item__name">{goal.name}</span>
-                        <span class="muted tabular-nums">
-                          <MoneyAmount cents={goal.savedCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
-                          of
-                          <MoneyAmount cents={goal.targetCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
-                        </span>
-                      </div>
-                      <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
-                    </a>
-                  {/each}
-                </div>
-              {/if}
+              <div class="goals-list">
+                {#each data.topGoals as goal (goal.id)}
+                  <a href="/goals" class="goal-item">
+                    <div class="goal-item__head">
+                      <span class="goal-item__name">{goal.name}</span>
+                      <span class="muted tabular-nums">
+                        <MoneyAmount cents={goal.savedCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                        of
+                        <MoneyAmount cents={goal.targetCents} currencyCode={preferences.currencyCode} locale={preferences.locale} hideWholeDecimals blurred={preferences.blurAmounts} />
+                      </span>
+                    </div>
+                    <Progress value={goal.savedCents} max={goal.targetCents} label="{goal.name} progress" />
+                  </a>
+                {/each}
+              </div>
             </section>
-          </div>
-        {:else if widget.id === 'category-limits' && data.activeLimitAlerts.length > 0}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'category-limits'}
             <section class="peel-card limits-home-card" aria-labelledby="home-limits-heading-custom">
               <div class="card-head">
                 <h2 id="home-limits-heading-custom">Category limits</h2>
@@ -437,9 +469,7 @@
                 {/each}
               </div>
             </section>
-          </div>
-        {:else if widget.id === 'weekly-checkin' && data.weeklyCheckin.due}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'weekly-checkin'}
             <section class="peel-card checkin-home-card" aria-labelledby="home-checkin-heading-custom">
               <div class="card-head">
                 <div>
@@ -449,41 +479,27 @@
                 <Button type="button" variant="primary" size="sm" onclick={() => (checkinOpen = true)}>Start</Button>
               </div>
             </section>
-          </div>
         {:else if widget.id === 'no-spend-streak'}
-          <div class="home-slot home-slot--{widget.size}">
             <NoSpendStreakWidget streak={data.noSpendStreak} />
-          </div>
         {:else if widget.id === 'recent-transactions'}
-          <div class="home-slot home-slot--{widget.size}">
             <RecentTransactionsWidget transactions={data.recentTransactions} />
-          </div>
         {:else if widget.id === 'net-worth'}
-          <div class="home-slot home-slot--{widget.size}">
             <NetWorthWidget {...data.netWorthSummary} />
-          </div>
-        {:else if widget.id === 'subscriptions-total' && (data.subscriptionsSummary.activeCount > 0 || data.subscriptionsSummary.monthlyCents > 0)}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'subscriptions-total'}
             <SubscriptionsTotalWidget {...data.subscriptionsSummary} />
-          </div>
-        {:else if widget.id === 'owed-owing' && (data.owedSummary.owedToMeCents > 0 || data.owedSummary.iOweCents > 0)}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'owed-owing'}
             <OwedOwingWidget {...data.owedSummary} />
-          </div>
         {:else if widget.id === 'quick-add'}
-          <div class="home-slot home-slot--{widget.size}">
             <QuickAddWidget />
-          </div>
-        {:else if widget.id === 'favorites' && data.favorites.length > 0}
-          <div class="home-slot home-slot--{widget.size}">
+        {:else if widget.id === 'favorites'}
             <FavoritesWidget
               favorites={data.favorites}
               accounts={data.accounts}
               categories={data.categories}
               today={data.today}
             />
-          </div>
         {/if}
+        </div>
       {/each}
 
       {#if collapsedCustomEmpty.length > 0}
@@ -900,20 +916,12 @@
     align-items: stretch;
   }
 
+  .home-slot {
+    grid-column: span var(--slot-span, 12);
+  }
+
   .home-slot > :global(.peel-card) {
     height: 100%;
-  }
-
-  .home-slot--sm {
-    grid-column: span 4;
-  }
-
-  .home-slot--md {
-    grid-column: span 6;
-  }
-
-  .home-slot--lg {
-    grid-column: span 12;
   }
 
   .home-slot--full {
@@ -958,18 +966,12 @@
     background-color: var(--raised-hover);
   }
 
-  :global(:root[data-width='wide']) .home-slot--lg,
-  :global(:root[data-width='full']) .home-slot--lg {
-    grid-column: span 8;
-  }
-
   @media (max-width: 960px) {
     .home-custom-grid {
       grid-template-columns: 1fr;
     }
-    .home-slot--sm,
-    .home-slot--md,
-    .home-slot--lg {
+    .home-slot,
+    .home-slot--full {
       grid-column: span 1 !important;
     }
   }
@@ -1140,16 +1142,6 @@
 
   .muted-link:hover {
     color: var(--text);
-  }
-
-  .inline-link {
-    color: var(--sky-text);
-    font-weight: 600;
-  }
-
-  .empty-copy {
-    font-size: 0.9375rem;
-    color: var(--muted);
   }
 
   .coming-list {

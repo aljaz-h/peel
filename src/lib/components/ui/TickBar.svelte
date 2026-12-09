@@ -37,14 +37,14 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 4px;
+    gap: 5px;
     width: 100%;
-    height: 30px;
+    height: 28px;
     align-items: stretch;
   }
 
   .tick {
-    border-radius: var(--radius-pill);
+    border-radius: 6px;
     background-color: var(--raised);
     transform-origin: bottom;
     animation: tick-in var(--dur-base) var(--ease-out) var(--delay, 0ms) both;
