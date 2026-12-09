@@ -6,7 +6,7 @@ node_modules/
 build/
 
 # Local SQLite database & backups
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
