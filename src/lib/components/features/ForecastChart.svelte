@@ -9,37 +9,38 @@
 
   let { points }: Props = $props();
 
+  let containerW = $state(560);
   let hoveredIdx = $state<number | null>(null);
 
-  const W = 560;
   const H = 196;
-  const PAD = { top: 18, right: 16, bottom: 30, left: 16 };
-  const plotW = W - PAD.left - PAD.right;
+  const W = $derived(Math.max(280, Math.round(containerW || 560)));
+  const PAD = { top: 20, right: 16, bottom: 28, left: 64 };
+  const plotW = $derived(Math.max(120, W - PAD.left - PAD.right));
   const plotH = H - PAD.top - PAD.bottom;
 
-  const hasMeaningfulData = $derived(
-    points.length > 0 && points.some((p) => p.balanceCents !== 0)
-  );
+  const hasPoints = $derived(points.length > 0);
+  const hasVariation = $derived.by(() => {
+    if (points.length < 2) return false;
+    const first = points[0]!.balanceCents;
+    return points.some((p) => p.balanceCents !== first);
+  });
+  const flatBalanceCents = $derived(points[0]?.balanceCents ?? 0);
 
   const stats = $derived.by(() => {
-    if (points.length === 0) {
-      return { min: 0, max: 100, coords: [] as Array<{ x: number; y: number; pt: ForecastPoint }> };
+    if (!hasPoints || !hasVariation) {
+      return {
+        min: 0,
+        max: 100,
+        mid: 50,
+        coords: [] as Array<{ x: number; y: number; pt: ForecastPoint }>
+      };
     }
     const vals = points.map((p) => p.balanceCents / 100);
     let min = Math.min(...vals);
     let max = Math.max(...vals);
-    // Include 0 when values cross or sit near 0 so dips are legible
-    if (min < 0 && max > 0) {
-      // keep both sides
-    } else if (min === max) {
-      const pad = Math.max(50, Math.abs(max) * 0.2);
-      min -= pad;
-      max += pad;
-    } else {
-      const span = max - min;
-      min -= span * 0.12;
-      max += span * 0.12;
-    }
+    const rawSpan = Math.max(1, max - min);
+    min -= rawSpan * 0.12;
+    max += rawSpan * 0.12;
     const span = Math.max(1, max - min);
     const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
 
@@ -48,7 +49,7 @@
       const y = PAD.top + ((max - pt.balanceCents / 100) / span) * plotH;
       return { x, y, pt };
     });
-    return { min, max, coords };
+    return { min, max, mid: (min + max) / 2, coords };
   });
 
   const zeroY = $derived.by(() => {
@@ -66,10 +67,10 @@
   const areaPath = $derived.by(() => {
     const c = stats.coords;
     if (c.length < 2) return '';
-    const baseY = zeroY ?? PAD.top + plotH;
+    const bottomY = PAD.top + plotH;
     const first = c[0]!;
     const last = c[c.length - 1]!;
-    return `${linePath} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
+    return `${linePath} L ${last.x.toFixed(1)} ${bottomY.toFixed(1)} L ${first.x.toFixed(1)} ${bottomY.toFixed(1)} Z`;
   });
 
   const hovered = $derived(hoveredIdx !== null ? (points[hoveredIdx] ?? null) : null);
@@ -85,22 +86,38 @@
 </script>
 
 <figure class="forecast-figure">
-  {#if !hasMeaningfulData}
+  {#if !hasPoints || !hasVariation}
     <div class="forecast-empty">
-      <p class="forecast-empty__title">No balance forecast yet</p>
+      <p class="forecast-empty__title">
+        {#if hasPoints && flatBalanceCents !== 0}
+          Steady at
+          <span class="tabular-nums">
+            {preferences.blurAmounts
+              ? '••••'
+              : formatCents(flatBalanceCents, {
+                  currencyCode: preferences.currencyCode,
+                  locale: preferences.locale
+                })}
+          </span>
+        {:else}
+          No forecast movement yet
+        {/if}
+      </p>
       <p class="forecast-empty__sub">
-        Add an account balance or recurring bills and paydays to see your projected path.
+        Add a payday or recurring bill in <a href="/subs" class="forecast-empty__link">Subs</a> to see how your balance moves over time.
       </p>
     </div>
   {:else}
-    <div class="chart-box">
+    <div class="chart-box" bind:clientWidth={containerW}>
       <svg
+        width={W}
+        height={H}
         viewBox="0 0 {W} {H}"
         class="forecast-svg"
         role="img"
         aria-label="Projected balance over time"
       >
-        <!-- Subtle top and bottom reference lines -->
+        <!-- Subtle horizontal gridlines -->
         <line
           x1={PAD.left}
           y1={PAD.top}
@@ -111,12 +128,44 @@
         />
         <line
           x1={PAD.left}
+          y1={PAD.top + plotH / 2}
+          x2={W - PAD.right}
+          y2={PAD.top + plotH / 2}
+          stroke="var(--border-subtle)"
+          stroke-width="1"
+          stroke-dasharray="3 3"
+        />
+        <line
+          x1={PAD.left}
           y1={PAD.top + plotH}
           x2={W - PAD.right}
           y2={PAD.top + plotH}
           stroke="var(--border-subtle)"
           stroke-width="1"
         />
+
+        <!-- Left Y-axis labels -->
+        <text x={PAD.left - 8} y={PAD.top + 4} text-anchor="end" fill="var(--muted)" font-size="11">
+          {fmtAxis(stats.max)}
+        </text>
+        <text
+          x={PAD.left - 8}
+          y={PAD.top + plotH / 2 + 4}
+          text-anchor="end"
+          fill="var(--muted)"
+          font-size="11"
+        >
+          {fmtAxis(stats.mid)}
+        </text>
+        <text
+          x={PAD.left - 8}
+          y={PAD.top + plotH + 4}
+          text-anchor="end"
+          fill="var(--muted)"
+          font-size="11"
+        >
+          {fmtAxis(stats.min)}
+        </text>
 
         <!-- Zero baseline when forecast crosses zero -->
         {#if zeroY !== null}
@@ -128,7 +177,7 @@
             stroke="var(--coral-text)"
             stroke-width="1.25"
             stroke-dasharray="4 4"
-            opacity="0.7"
+            opacity="0.75"
           />
           <text
             x={W - PAD.right}
@@ -142,17 +191,9 @@
           </text>
         {/if}
 
-        <!-- Min / Max subtle axis labels -->
-        <text x={PAD.left} y={PAD.top - 5} fill="var(--muted)" font-size="11">
-          {fmtAxis(stats.max)}
-        </text>
-        <text x={PAD.left} y={PAD.top + plotH - 5} fill="var(--muted)" font-size="11">
-          {fmtAxis(stats.min)}
-        </text>
-
         <!-- Soft fill under the curve -->
         {#if areaPath}
-          <path d={areaPath} fill="var(--sky)" opacity="0.14" />
+          <path d={areaPath} fill="var(--sky)" opacity="0.1" />
         {/if}
 
         <!-- Forecast line -->
@@ -161,7 +202,7 @@
             d={linePath}
             fill="none"
             stroke="var(--sky)"
-            stroke-width="2.75"
+            stroke-width="2.5"
             stroke-linecap="round"
             stroke-linejoin="round"
             stroke-dasharray="6 4"
@@ -172,11 +213,12 @@
         {#each stats.coords as c, i (c.pt.date)}
           {@const isNeg = c.pt.balanceCents < 0}
           {@const isActive = hoveredIdx === i}
+          {@const maxLabels = Math.max(4, Math.floor(plotW / 76))}
           {@const showLabel =
-            stats.coords.length <= 8 ||
+            stats.coords.length <= maxLabels ||
             i === 0 ||
             i === stats.coords.length - 1 ||
-            i % Math.ceil(stats.coords.length / 6) === 0}
+            i % Math.ceil(stats.coords.length / maxLabels) === 0}
 
           {#if isActive}
             <line
@@ -198,11 +240,10 @@
             stroke-width="2"
           />
 
-          <!-- Generous invisible pointer hit zone -->
           <rect
-            x={c.x - Math.max(18, plotW / Math.max(2, stats.coords.length) / 2)}
+            x={c.x - Math.max(16, plotW / Math.max(2, stats.coords.length) / 2)}
             y={PAD.top}
-            width={Math.max(36, plotW / Math.max(2, stats.coords.length))}
+            width={Math.max(32, plotW / Math.max(2, stats.coords.length))}
             height={plotH}
             fill="transparent"
             role="presentation"
@@ -280,10 +321,11 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    width: 100%;
   }
 
   .forecast-empty {
-    min-height: 168px;
+    min-height: 152px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -304,7 +346,13 @@
   .forecast-empty__sub {
     font-size: 0.875rem;
     color: var(--muted);
-    max-width: 36ch;
+    max-width: 40ch;
+  }
+
+  .forecast-empty__link {
+    color: var(--text);
+    text-decoration: underline;
+    font-weight: 600;
   }
 
   @keyframes peel-chart-in {

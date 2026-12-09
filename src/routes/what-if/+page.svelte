@@ -122,6 +122,17 @@
     });
   });
 
+  let paydayChartW = $state(420);
+
+  function fmtChartAxis(val: number): string {
+    if (preferences.blurAmounts) return '••••';
+    return formatCents(Math.round(val * 100), {
+      currencyCode: preferences.currencyCode,
+      locale: preferences.locale,
+      hideWholeDecimals: true
+    });
+  }
+
   const paydayChart = $derived.by(() => {
     const pts = data.paydaySeries;
     if (!pts || pts.length < 2) return null;
@@ -129,6 +140,9 @@
     const beforeVals = pts.map((p) => p.balanceCents / 100);
     const afterVals = pts.map((p) => (p.balanceCents + deltaCents) / 100);
     const allVals = [...beforeVals, ...afterVals];
+    const isFlatUnchanged =
+      deltaCents === 0 && beforeVals.every((v) => v === beforeVals[0]);
+
     let min = Math.min(...allVals);
     let max = Math.max(...allVals);
     if (min === max) {
@@ -140,10 +154,10 @@
       min -= span * 0.14;
       max += span * 0.14;
     }
-    const W = 420;
-    const H = 128;
-    const PAD = { top: 14, right: 12, bottom: 24, left: 12 };
-    const plotW = W - PAD.left - PAD.right;
+    const W = Math.max(240, Math.round(paydayChartW || 420));
+    const H = 136;
+    const PAD = { top: 14, right: 12, bottom: 24, left: 60 };
+    const plotW = Math.max(120, W - PAD.left - PAD.right);
     const plotH = H - PAD.top - PAD.bottom;
     const span = Math.max(1, max - min);
     const stepX = plotW / Math.max(1, pts.length - 1);
@@ -167,6 +181,7 @@
       min,
       max,
       zeroY,
+      isFlatUnchanged,
       hasDelta: deltaCents !== 0,
       beforePath: toPath(beforeVals),
       afterPath: toPath(afterVals),
@@ -358,77 +373,106 @@
             </div>
           </div>
 
-          <svg
-            viewBox="0 0 {paydayChart.W} {paydayChart.H}"
-            class="payday-chart__svg"
-            role="img"
-            aria-label="Projected balance path until payday before and after this change"
-          >
-            <line
-              x1={paydayChart.PAD.left}
-              y1={paydayChart.PAD.top}
-              x2={paydayChart.W - paydayChart.PAD.right}
-              y2={paydayChart.PAD.top}
-              stroke="var(--border-subtle)"
-              stroke-width="1"
-            />
-            <line
-              x1={paydayChart.PAD.left}
-              y1={paydayChart.PAD.top + paydayChart.plotH}
-              x2={paydayChart.W - paydayChart.PAD.right}
-              y2={paydayChart.PAD.top + paydayChart.plotH}
-              stroke="var(--border-subtle)"
-              stroke-width="1"
-            />
-            {#if paydayChart.zeroY !== null}
-              <line
-                x1={paydayChart.PAD.left}
-                y1={paydayChart.zeroY}
-                x2={paydayChart.W - paydayChart.PAD.right}
-                y2={paydayChart.zeroY}
-                stroke="var(--coral-text)"
-                stroke-width="1"
-                stroke-dasharray="3 3"
-                opacity="0.7"
-              />
-            {/if}
+          {#if paydayChart.isFlatUnchanged}
+            <p class="payday-chart__empty">
+              Enter an amount on the left to preview how your balance shifts until
+              {formatShortDate(data.nextPaydayDate, preferences.locale)}.
+            </p>
+          {:else}
+            <div class="payday-chart__wrap" bind:clientWidth={paydayChartW}>
+              <svg
+                width={paydayChart.W}
+                height={paydayChart.H}
+                viewBox="0 0 {paydayChart.W} {paydayChart.H}"
+                class="payday-chart__svg"
+                role="img"
+                aria-label="Projected balance path until payday before and after this change"
+              >
+                <line
+                  x1={paydayChart.PAD.left}
+                  y1={paydayChart.PAD.top}
+                  x2={paydayChart.W - paydayChart.PAD.right}
+                  y2={paydayChart.PAD.top}
+                  stroke="var(--border-subtle)"
+                  stroke-width="1"
+                />
+                <line
+                  x1={paydayChart.PAD.left}
+                  y1={paydayChart.PAD.top + paydayChart.plotH}
+                  x2={paydayChart.W - paydayChart.PAD.right}
+                  y2={paydayChart.PAD.top + paydayChart.plotH}
+                  stroke="var(--border-subtle)"
+                  stroke-width="1"
+                />
+                <text
+                  x={paydayChart.PAD.left - 8}
+                  y={paydayChart.PAD.top + 4}
+                  text-anchor="end"
+                  fill="var(--muted)"
+                  font-size="11"
+                >
+                  {fmtChartAxis(paydayChart.max)}
+                </text>
+                <text
+                  x={paydayChart.PAD.left - 8}
+                  y={paydayChart.PAD.top + paydayChart.plotH + 4}
+                  text-anchor="end"
+                  fill="var(--muted)"
+                  font-size="11"
+                >
+                  {fmtChartAxis(paydayChart.min)}
+                </text>
+                {#if paydayChart.zeroY !== null}
+                  <line
+                    x1={paydayChart.PAD.left}
+                    y1={paydayChart.zeroY}
+                    x2={paydayChart.W - paydayChart.PAD.right}
+                    y2={paydayChart.zeroY}
+                    stroke="var(--coral-text)"
+                    stroke-width="1"
+                    stroke-dasharray="3 3"
+                    opacity="0.7"
+                  />
+                {/if}
 
-            <path
-              d={paydayChart.beforePath}
-              fill="none"
-              stroke="var(--muted)"
-              stroke-width="2"
-              stroke-dasharray="5 4"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <path
-              d={paydayChart.afterPath}
-              fill="none"
-              stroke={simulation.isShort ? 'var(--coral-text)' : 'var(--lime)'}
-              stroke-width="2.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
+                <path
+                  d={paydayChart.beforePath}
+                  fill="none"
+                  stroke="var(--muted)"
+                  stroke-width="2"
+                  stroke-dasharray="5 4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d={paydayChart.afterPath}
+                  fill="none"
+                  stroke={simulation.isShort ? 'var(--coral-text)' : 'var(--lime)'}
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
 
-            <text
-              x={paydayChart.PAD.left}
-              y={paydayChart.H - 6}
-              fill="var(--muted)"
-              font-size="11"
-            >
-              {paydayChart.startLabel}
-            </text>
-            <text
-              x={paydayChart.W - paydayChart.PAD.right}
-              y={paydayChart.H - 6}
-              text-anchor="end"
-              fill="var(--muted)"
-              font-size="11"
-            >
-              {paydayChart.endLabel}
-            </text>
-          </svg>
+                <text
+                  x={paydayChart.PAD.left}
+                  y={paydayChart.H - 6}
+                  fill="var(--muted)"
+                  font-size="11"
+                >
+                  {paydayChart.startLabel}
+                </text>
+                <text
+                  x={paydayChart.W - paydayChart.PAD.right}
+                  y={paydayChart.H - 6}
+                  text-anchor="end"
+                  fill="var(--muted)"
+                  font-size="11"
+                >
+                  {paydayChart.endLabel}
+                </text>
+              </svg>
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -644,9 +688,20 @@
     border-top-color: var(--coral-text);
   }
 
+  .payday-chart__wrap {
+    width: 100%;
+    height: 136px;
+  }
+
+  .payday-chart__empty {
+    font-size: 0.875rem;
+    color: var(--muted);
+    padding: 12px 0 4px;
+  }
+
   .payday-chart__svg {
     width: 100%;
-    height: 128px;
+    height: 136px;
     display: block;
     overflow: visible;
   }
