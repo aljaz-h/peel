@@ -184,7 +184,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-height: 55vh;
+    max-height: 55dvh;
     overflow-y: auto;
     padding-right: 4px;
   }

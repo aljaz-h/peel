@@ -224,6 +224,7 @@
 
   .index-search__input {
     width: 100%;
+    min-height: 44px;
     border: 0;
     background: transparent;
     color: var(--text);

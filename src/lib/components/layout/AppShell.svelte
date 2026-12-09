@@ -589,7 +589,8 @@
 
   @media (max-width: 960px) {
     .shell {
-      padding: 0 16px;
+      padding-left: calc(16px + env(safe-area-inset-left, 0px));
+      padding-right: calc(16px + env(safe-area-inset-right, 0px));
     }
 
     .desktop-header {
@@ -601,7 +602,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 14px 0 18px;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 0 18px;
       view-transition-name: peel-header;
     }
 
@@ -633,7 +634,8 @@
 
     .mobile-nav {
       position: fixed;
-      inset-inline: 10px;
+      left: calc(10px + env(safe-area-inset-left, 0px));
+      right: calc(10px + env(safe-area-inset-right, 0px));
       bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       z-index: 60;
       display: grid;
@@ -660,7 +662,7 @@
       border-radius: var(--radius-pill);
       background: transparent;
       color: var(--muted);
-      font-size: 0.72rem;
+      font-size: 0.75rem;
       font-weight: 600;
       cursor: pointer;
       transition:

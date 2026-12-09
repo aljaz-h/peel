@@ -982,8 +982,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.8125rem;
+    min-height: 44px;
+    font-size: 0.875rem;
     color: var(--text);
+    cursor: pointer;
   }
 
   .badge {

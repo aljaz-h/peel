@@ -79,25 +79,27 @@
     position: relative;
     flex-shrink: 0;
     width: 52px;
-    height: 30px;
-    padding: 3px;
+    height: 44px;
+    padding: 7px 3px;
     border: 0;
     border-radius: var(--radius-pill);
-    background-color: var(--switch-off-bg);
+    background: transparent;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+  }
+
+  /* Visual 52x30 track centered inside the 52x44 touch target */
+  :global(.peel-switch::before) {
+    content: '';
+    position: absolute;
+    inset: 7px 0;
+    border-radius: var(--radius-pill);
+    background-color: var(--switch-off-bg);
     transition: background-color var(--dur-fast) var(--ease-out);
   }
 
-  /* Expand touch hit target to >=44px without changing visual track height */
-  :global(.peel-switch::after) {
-    content: '';
-    position: absolute;
-    inset: -7px -4px;
-  }
-
-  :global(.peel-switch[data-state='checked']) {
+  :global(.peel-switch[data-state='checked']::before) {
     background-color: var(--switch-on-bg);
   }
 
@@ -107,6 +109,8 @@
   }
 
   :global(.peel-switch__thumb) {
+    position: relative;
+    z-index: 1;
     display: block;
     width: 24px;
     height: 24px;

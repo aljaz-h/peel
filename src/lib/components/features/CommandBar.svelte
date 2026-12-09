@@ -426,7 +426,7 @@
 
   :global(.peel-cmd-content) {
     position: fixed;
-    top: min(14vh, 110px);
+    top: min(14dvh, 110px);
     left: 50%;
     z-index: 121;
     width: calc(100vw - 24px);
@@ -517,7 +517,7 @@
     flex-direction: column;
     gap: 6px;
     overflow-y: auto;
-    max-height: min(54vh, 420px);
+    max-height: min(54dvh, 420px);
   }
 
   .cmd-empty {

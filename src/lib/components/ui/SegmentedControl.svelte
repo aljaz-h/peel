@@ -87,8 +87,8 @@
     position: relative;
     z-index: 1;
     flex: 1 1 auto;
-    min-width: 0;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 18px;
     border: 0;
     border-radius: var(--radius-pill);

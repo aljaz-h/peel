@@ -59,6 +59,18 @@ textarea {
   color: inherit;
 }
 
+a,
+button,
+input,
+select,
+textarea,
+summary,
+[role='button'],
+[role='switch'],
+[role='radio'] {
+  touch-action: manipulation;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -162,6 +174,12 @@ html.theme-transitioning .field__input {
 }
 
 /* Sonner toast styling matching Peel Style Guide */
+@media (max-width: 960px) {
+  [data-sonner-toaster] {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 [data-sonner-toast].peel-toast {
   background: var(--toast-bg) !important;
   color: var(--toast-text) !important;
