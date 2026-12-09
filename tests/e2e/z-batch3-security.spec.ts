@@ -51,7 +51,7 @@ test.describe.serial('Batch 3 — Security (TOTP 2FA, recovery codes, password-g
     page
   }) => {
     await ensureLoggedIn(page);
-    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await page.goto('/settings/security', { waitUntil: 'networkidle' });
 
     // 1. Start 2FA setup
     await page.getByRole('button', { name: /Set up two-factor/i }).click();
@@ -90,7 +90,7 @@ test.describe.serial('Batch 3 — Security (TOTP 2FA, recovery codes, password-g
     await expect(page).toHaveURL(/\/$/);
 
     // 3. Disabling 2FA requires password (wrong password rejected, right password succeeds)
-    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await page.goto('/settings/security', { waitUntil: 'networkidle' });
     await expect(page.getByText(/7 unused recovery\s+codes/i)).toBeVisible();
 
     await page.getByRole('button', { name: /Disable 2FA/i }).click();

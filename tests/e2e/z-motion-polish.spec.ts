@@ -63,7 +63,7 @@ test('Motion polish: rapid nav clicking keeps sliding indicator aligned, reduce-
   expect(Math.abs(segPillBox!.width - segBtnBox!.width)).toBeLessThanOrEqual(2);
 
   // 3. Settings -> Reduce motion switch disables animations & persists across reload
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   const reduceSwitch = page.locator('#settings-reduce-motion');
   await expect(reduceSwitch).toBeVisible();
   await reduceSwitch.click();

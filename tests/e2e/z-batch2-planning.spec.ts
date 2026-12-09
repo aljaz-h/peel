@@ -143,7 +143,7 @@ test.describe.serial('Batch 2 — Smarter planning (Affordability, Low point, Bi
 
     // 1. Set a €10.00 monthly limit on Food (already has > €10 spent this month -> over limit!)
     //    and a €5000.00 limit on Transport (< 80% -> quiet on Home!)
-    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await page.goto('/settings/money', { waitUntil: 'networkidle' });
     const foodRow = page.locator('.dnd-row', { hasText: 'Food' });
     await foodRow.getByRole('button', { name: /Set limit|Edit limit/i }).click();
     const limitDlg = page.getByRole('dialog');
@@ -162,7 +162,7 @@ test.describe.serial('Batch 2 — Smarter planning (Affordability, Low point, Bi
     await expect(page.locator('.limits-home-card')).toContainText(/Food/i);
 
     // 2. Raise comfort cushion to €50,000 in Settings so Low point warning triggers cleanly
-    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await page.goto('/settings/money', { waitUntil: 'networkidle' });
     await page.getByLabel(/Comfort cushion/i).fill('50000');
     await page.getByRole('button', { name: /Save changes/i }).click();
     await expect(page.getByText('Settings saved')).toBeVisible();

@@ -27,7 +27,7 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   await expect(page.locator('html')).toHaveAttribute('data-width', 'narrow');
 
   // 2. Switch to Mono Dark in Settings -> verify SSR HTML carries data-preset="mono" on reload (zero flash!)
-  await page.goto('/settings', { waitUntil: 'networkidle' });
+  await page.goto('/settings/appearance', { waitUntil: 'networkidle' });
   await page.getByRole('radio', { name: /Mono/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-preset', 'mono');
   // Accent colour picker is hidden in Mono
@@ -47,7 +47,7 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   await nav.getByRole('link', { name: 'Goals' }).click();
   await expect(page).toHaveURL(/\/goals/);
   await page.locator('header.desktop-header').getByRole('link', { name: 'Settings' }).click();
-  await expect(page).toHaveURL(/\/settings/);
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
   await expect(page.getByRole('radio', { name: /Mono/i })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('radio', { name: /Peel/i })).toHaveAttribute('aria-checked', 'false');
 
@@ -92,7 +92,7 @@ test('Batch 9 Customization: themes persist with zero-flash SSR cookies, Mono no
   await expect(page.getByRole('heading', { name: /Net worth & balances/i })).not.toBeVisible();
 
   // Restore Peel Dark + Lime + Narrow so subsequent tests see clean defaults
-  await page.goto('/settings', { waitUntil: 'networkidle' });
+  await page.goto('/settings/appearance', { waitUntil: 'networkidle' });
   await page.getByRole('radio', { name: /Peel/i }).click();
   await page.getByRole('radio', { name: /^Lime$/i }).click();
   await page.getByRole('radiogroup', { name: 'Layout width' }).getByRole('radio', { name: 'Narrow' }).click();

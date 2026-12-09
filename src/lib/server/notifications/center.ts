@@ -687,7 +687,7 @@ export async function sendTestPushToDevice(
       JSON.stringify({
         title: APP_NAME,
         body: 'Test notification — Web Push is working on this device.',
-        url: '/settings#connections'
+        url: '/settings/connections'
       })
     );
     handle.db

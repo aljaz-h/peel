@@ -44,9 +44,9 @@ test('Batch 8 Hardening: CSP header, friendly +error.svelte 404, version display
   await expect(page.getByRole('heading', { name: /Page not found/i })).toBeVisible();
   await expect(page.getByRole('link', { name: /Back to Home/i })).toBeVisible();
 
-  // 3. Verify version number displayed in Settings
-  await page.goto('/settings', { waitUntil: 'networkidle' });
-  await expect(page.getByText(/Peel v0\.8\.0/i)).toBeVisible();
+  // 3. Verify version number displayed in Settings -> About
+  await page.goto('/settings/about', { waitUntil: 'networkidle' });
+  await expect(page.getByText(/v0\.8\.0/i)).toBeVisible();
 
   // 4. Verify zero CSP violations across key routes
   for (const route of ['/', '/money', '/subs', '/stats', '/connections']) {

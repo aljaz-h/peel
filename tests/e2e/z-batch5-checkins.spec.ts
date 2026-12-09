@@ -43,7 +43,7 @@ test('Batch 5: optional features start off, weekly check-in walkthrough, monthly
   await expect(page.getByText(/Best so far|A calm start/i)).toBeVisible();
 
   // 3. Settings: enable Weekly check-in, then complete it on Home
-  await page.goto('/settings', { waitUntil: 'networkidle' });
+  await page.goto('/settings/extras', { waitUntil: 'networkidle' });
   const checkinSwitch = page.getByRole('switch', { name: /Weekly check-in/i });
   await expect(checkinSwitch).toHaveAttribute('aria-checked', 'false');
   await checkinSwitch.click();

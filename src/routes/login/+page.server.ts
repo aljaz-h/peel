@@ -134,7 +134,7 @@ export const actions: Actions = {
       eventType: 'new_login',
       title: 'New sign-in to Peel',
       body: `Signed in from ${clientIp}.`,
-      url: '/settings#security'
+      url: '/settings/security'
     });
     throw redirect(303, '/');
   },
@@ -177,7 +177,7 @@ export const actions: Actions = {
       eventType: 'new_login',
       title: 'New sign-in to Peel',
       body: `Signed in with 2FA from ${clientIp}.`,
-      url: '/settings#security'
+      url: '/settings/security'
     });
     throw redirect(303, '/');
   },

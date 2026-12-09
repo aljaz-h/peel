@@ -15,7 +15,7 @@
 <section class="peel-card widget-card" aria-labelledby="widget-networth-heading">
   <div class="widget-head">
     <h2 id="widget-networth-heading">Net worth &amp; balances</h2>
-    <a href="/settings#accounts" class="widget-link">{accountCount} {accountCount === 1 ? 'account' : 'accounts'}</a>
+    <a href="/settings/money?highlight=accounts" class="widget-link">{accountCount} {accountCount === 1 ? 'account' : 'accounts'}</a>
   </div>
 
   {#if accountCount === 0}

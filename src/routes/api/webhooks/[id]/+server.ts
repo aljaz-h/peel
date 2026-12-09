@@ -42,7 +42,7 @@ export const POST: RequestHandler = async ({ locals, params }) => {
       eventType: 'test',
       title: 'Peel test webhook',
       body: 'Your Peel webhook is connected and verified.',
-      url: '/settings#connections'
+      url: '/settings/connections'
     },
     { maxAttempts: 1 }
   );

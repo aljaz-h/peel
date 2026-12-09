@@ -107,9 +107,9 @@
   ] as const;
 
   const currentPath = $derived(page.url.pathname);
-  const isSettings = $derived(currentPath === '/settings');
+  const isSettings = $derived(currentPath.startsWith('/settings'));
   const isMoreArea = $derived(
-    currentPath === '/settings' ||
+    currentPath.startsWith('/settings') ||
       currentPath === '/trash' ||
       currentPath === '/stats' ||
       currentPath === '/what-if' ||
@@ -179,16 +179,16 @@
 
       <button
         type="button"
-        class="header-btn"
+        class="header-btn header-btn--icon"
         aria-label="Switch to {nextThemeLabel.toLowerCase()}"
+        title={nextThemeLabel}
         onclick={() => preferences.toggleLightDark()}
       >
         {#if preferences.effectiveTheme === 'dark'}
-          <Sun size={18} weight="bold" aria-hidden="true" />
+          <Sun size={19} weight="bold" aria-hidden="true" />
         {:else}
-          <Moon size={18} weight="bold" aria-hidden="true" />
+          <Moon size={19} weight="bold" aria-hidden="true" />
         {/if}
-        <span>{nextThemeLabel}</span>
       </button>
 
       <a
@@ -235,11 +235,16 @@
 
       <button
         type="button"
-        class="header-btn"
+        class="header-btn header-btn--icon"
         aria-label="Switch to {nextThemeLabel.toLowerCase()}"
+        title={nextThemeLabel}
         onclick={() => preferences.toggleLightDark()}
       >
-        {nextThemeLabel}
+        {#if preferences.effectiveTheme === 'dark'}
+          <Sun size={19} weight="bold" aria-hidden="true" />
+        {:else}
+          <Moon size={19} weight="bold" aria-hidden="true" />
+        {/if}
       </button>
     </div>
   </header>

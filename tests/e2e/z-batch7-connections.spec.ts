@@ -24,13 +24,14 @@ test('Batch 7: Connections UI, scoped REST API v1, live MCP Streamable HTTP clie
 }) => {
   await ensureLoggedIn(page);
 
+  // Old /connections URL redirects to /settings/connections
   await page.goto('/connections', { waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/settings\/connections$/);
   const conn = page.locator('#connections');
   await expect(conn).toBeVisible();
 
-  // Defaults: MCP off, push hide details ON, calendar hide amounts ON, quiet hours OFF
+  // Defaults on Connections: MCP off, calendar hide amounts ON
   await expect(conn.getByRole('switch', { name: /Enable MCP server/i })).toHaveAttribute('aria-checked', 'false');
-  await expect(conn.getByRole('switch', { name: /Hide amounts & names on lock screen/i })).toHaveAttribute('aria-checked', 'true');
   await expect(conn.getByRole('switch', { name: /Hide amounts in calendar events/i })).toHaveAttribute('aria-checked', 'true');
 
   // 1. Create a read-only API token in UI -> shown once

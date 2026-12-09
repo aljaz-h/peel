@@ -183,7 +183,7 @@ test.describe.serial('Offline queue, session expiry retry, and logout cache clea
     expect(cachedBeforeLogout).toBeGreaterThan(0);
 
     // Simulate a pending unsynced expense (e.g. server 503 when trying to save) right before logout
-    await page.goto('/settings');
+    await page.goto('/settings/security');
     await page.route('**/api/transactions', async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' });
@@ -201,7 +201,7 @@ test.describe.serial('Offline queue, session expiry retry, and logout cache clea
     expect(await getIdbQueue(page)).toHaveLength(1);
 
     // Go to Settings and click Log out -> must warn instead of silently deleting!
-    await page.goto('/settings');
+    await page.goto('/settings/security');
     await page.getByRole('button', { name: /^Log out$/i }).click();
     const warnDialog = page.getByRole('dialog');
     await expect(warnDialog.getByText(/Unsynced offline entries/i)).toBeVisible();

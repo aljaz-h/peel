@@ -192,7 +192,8 @@ test.describe.serial('Phases 2–5 — Recurring, Forecast, Goals, What-if, Stat
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     }
 
-    // Main payday is now shown in Settings because the Salary rule exists
+    // Main payday is now shown in Settings -> Money because the Salary rule exists
+    await page.goto('/settings/money', { waitUntil: 'networkidle' });
     await expect(page.getByText(/Main payday/i)).toBeVisible();
 
     // Zero third-party network requests across the entire app

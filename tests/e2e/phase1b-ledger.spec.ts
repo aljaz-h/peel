@@ -20,7 +20,7 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
     }
 
     // 1. Add a non-spendable Savings account in Settings
-    await page.goto('/settings');
+    await page.goto('/settings/money');
     await page.getByRole('button', { name: /Add account/i }).click();
     const acctDialog = page.getByRole('dialog');
     await acctDialog.getByLabel(/Account name/i).fill('Savings');
@@ -102,7 +102,7 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
       await expect(page).toHaveURL(/\/$/);
     }
 
-    await page.goto('/settings');
+    await page.goto('/settings/money');
 
     // Test svelte-dnd-action's built-in keyboard reordering on expense categories
     const catList = page.locator('[aria-label="Expense categories"]');
@@ -140,19 +140,20 @@ test.describe.serial('Phase 1B — Accounts, Categories, Ledger, Quick Add, Tras
     expect(backupText).toContain('"peel-backup-v2"');
     expect(backupText).not.toContain('passwordHash');
 
-    // Wipe all data
+    // Wipe all data (now in Settings -> Data Danger zone)
+    await page.goto('/settings/data');
     await page.getByRole('button', { name: /Delete all data/i }).click();
     const delModal = page.getByRole('dialog');
     await delModal.getByLabel(/Type DELETE to confirm/i).fill('DELETE');
-    await delModal.getByRole('button', { name: /Delete all data/i }).click();
-    await expect(page.getByText('All financial data deleted')).toBeVisible();
+    await delModal.getByRole('button', { name: /Permanently delete everything/i }).click();
+    await expect(page.getByText('All data deleted')).toBeVisible();
 
     // Confirm Money is empty
     await page.goto('/money');
     await expect(page.getByText('No entries match')).toBeVisible();
 
-    // Restore from backup in Settings
-    await page.goto('/settings');
+    // Restore from backup in Settings -> Data
+    await page.goto('/settings/data');
     await page.getByRole('button', { name: /Import or restore/i }).click();
     const restoreModal = page.getByRole('dialog');
     await restoreModal.locator('input[type="file"]').setInputFiles({

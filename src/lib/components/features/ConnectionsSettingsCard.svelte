@@ -28,6 +28,7 @@
   }
 
   interface Props {
+    mode?: 'all' | 'notifications' | 'connections';
     secretsKeyConfigured: boolean;
     inbox: InboxItem[];
     unreadCount: number;
@@ -51,6 +52,7 @@
   }
 
   let {
+    mode = 'all',
     secretsKeyConfigured,
     inbox,
     unreadCount,
@@ -422,9 +424,17 @@
 <section class="peel-card settings-card settings-card--wide conn-card" id="connections" aria-labelledby="conn-heading">
   <div class="conn-head">
     <div>
-      <h2 id="conn-heading">Connections &amp; Notification Center</h2>
+      <h2 id="conn-heading">
+        {mode === 'notifications'
+          ? 'Notifications & Push'
+          : mode === 'connections'
+            ? 'Connections'
+            : 'Connections & Notification Center'}
+      </h2>
       <p class="muted">
-        All outbound connections start off and only talk to services you configure. Saved secrets are encrypted with SECRETS_KEY.
+        {mode === 'notifications'
+          ? 'Manage your inbox, event channels, quiet hours, daily digest, and Web Push devices.'
+          : 'All outbound connections start off and only talk to services you configure. Saved secrets are encrypted with SECRETS_KEY.'}
       </p>
     </div>
   </div>
@@ -435,8 +445,9 @@
     </div>
   {/if}
 
+  {#if mode === 'all' || mode === 'notifications'}
   <!-- 1. In-app inbox -->
-  <div class="conn-block">
+  <div class="conn-block" data-setting-id="notif-matrix">
     <div class="conn-subhead">
       <h3>Inbox {unreadCount > 0 ? `(${unreadCount} unread)` : ''}</h3>
       {#if unreadCount > 0}
@@ -624,9 +635,11 @@
       </ul>
     {/if}
   </div>
+  {/if}
 
+  {#if mode === 'all' || mode === 'connections'}
   <!-- 4. Webhooks -->
-  <div class="conn-block">
+  <div class="conn-block" data-setting-id="webhooks">
     <h3>Webhooks (ntfy, Discord, Generic JSON)</h3>
     <form class="stack-form" onsubmit={addWebhook}>
       <div class="two-col">
@@ -797,6 +810,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <!-- 7. Delivery log -->
   {#if deliveries.length > 0}

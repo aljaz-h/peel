@@ -1,6 +1,7 @@
 import { formatShortDate } from './dates';
 import { formatCents } from './money';
 import { parseQuickEntry } from './quick-entry';
+import { searchSettings } from './settings-index';
 
 export interface CommandAccount {
   id: string;
@@ -371,6 +372,21 @@ export function buildCommandSuggestions(input: {
         subtitle: nav.href,
         badge: 'Page',
         href: nav.href
+      });
+    }
+  }
+
+  // Settings deep-link search from Ctrl+K
+  if (q.length >= 2) {
+    for (const s of searchSettings(q).slice(0, 4)) {
+      safeItems.push({
+        id: `setting:${s.id}`,
+        kind: 'navigate',
+        mutatesMoney: false,
+        title: s.label,
+        subtitle: `Settings · ${s.sectionLabel}`,
+        badge: 'Setting',
+        href: s.href
       });
     }
   }

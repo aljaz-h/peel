@@ -77,7 +77,11 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     await expect(page).toHaveURL(/\/$/);
 
     await page.getByRole('link', { name: /^Settings$/i }).click();
-    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page).toHaveURL(/\/settings\/appearance$/);
+
+    // Navigate to Security section via sidebar
+    await page.getByRole('navigation', { name: 'Settings navigation' }).getByRole('link', { name: 'Security' }).click();
+    await expect(page).toHaveURL(/\/settings\/security$/);
 
     // Payday must NOT be shown in Phase 1 Settings
     await expect(page.getByLabel(/payday/i)).toHaveCount(0);
@@ -85,7 +89,7 @@ test.describe.serial('Phase 1A — Setup, Auth, Shell, Privacy & Theme', () => {
     // Change password
     await page.getByLabel(/^Current password/i).fill('peel-initial-pass-123');
     await page.getByLabel(/^New password/i).fill('peel-rotated-pass-456');
-    await page.getByRole('button', { name: /Change password/i }).click();
+    await page.getByRole('button', { name: /Save password/i }).click();
     await expect(page.getByText('Password updated')).toBeVisible();
 
     // Log out

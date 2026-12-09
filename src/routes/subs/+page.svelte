@@ -758,7 +758,7 @@
 
       <div class="rem-actions">
         <Button type="submit" variant="secondary" size="sm">Save reminders</Button>
-        <Button href="/settings#notifications" variant="outline" size="sm">
+        <Button href="/settings/notifications" variant="outline" size="sm">
           Push & SMTP setup
         </Button>
       </div>

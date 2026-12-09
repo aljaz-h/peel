@@ -434,7 +434,7 @@ export async function runOwnerMaintenancePass(
         eventType: 'backup_failed',
         title: 'Scheduled backup failed',
         body: msg,
-        url: '/settings#data',
+        url: '/settings/data',
         dedupeKey: `backup_failed:${today}`,
         bypassQuietHours: true
       });

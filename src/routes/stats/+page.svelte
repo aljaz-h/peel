@@ -153,7 +153,7 @@
     <section class="peel-card limits-card" aria-labelledby="stats-limits-heading">
       <div class="card-head">
         <h2 id="stats-limits-heading">Category limits</h2>
-        <Button href="/settings#categories" variant="secondary" size="sm">Edit limits</Button>
+        <Button href="/settings/money?highlight=categories" variant="secondary" size="sm">Edit limits</Button>
       </div>
 
       <div class="cat-list">
