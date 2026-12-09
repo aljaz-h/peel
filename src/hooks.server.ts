@@ -11,6 +11,8 @@ import {
 } from '#lib/server/auth/session';
 import { closeCachedDbSafely, getDb, getDbHandle } from '#lib/server/db';
 import { users } from '#lib/server/db/schema';
+import { checkBodySizeLimit } from '#lib/server/http/body-limit';
+import { resolveClientIp } from '#lib/server/http/client-ip';
 import { writeLocalLog } from '#lib/server/logger';
 import { startMaintenanceScheduler, stopMaintenanceScheduler } from '#lib/server/notifications';
 
@@ -81,6 +83,25 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   const pathname = event.url.pathname;
+
+  // Enforce per-route request body size caps BEFORE reading any body or running form actions.
+  // Unauthenticated routes (/login, /setup, passkey, bad-token API calls) are capped at 64 KB.
+  const bodyCheck = checkBodySizeLimit(event.request, pathname, Boolean(event.locals.user));
+  if (!bodyCheck.ok) {
+    return new Response(
+      JSON.stringify({
+        error: `Request body is too large (limit ${Math.round(bodyCheck.maxBytes / 1024)} KB).`
+      }),
+      {
+        status: 413,
+        headers: {
+          'content-type': 'application/json',
+          'x-content-type-options': 'nosniff'
+        }
+      }
+    );
+  }
+
   const isHealth = pathname === '/api/health';
   const isPublicPasskeyApi =
     pathname === '/api/auth/passkey/login-options' ||
@@ -92,12 +113,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   // H7: Rate limit token-authenticated APIs, calendar feeds, and passkey login verify
   if (isTokenAuthenticatedApi || pathname === '/api/auth/passkey/login-verify') {
-    let clientIp = 'unknown';
-    try {
-      clientIp = event.getClientAddress();
-    } catch {
-      clientIp = 'unknown';
-    }
+    const clientIp = resolveClientIp(event.request, () => event.getClientAddress());
     const isPasskey = pathname === '/api/auth/passkey/login-verify';
     const rl = checkSlidingRateLimit(
       isPasskey ? `passkey:${clientIp}` : `api:${clientIp}`,

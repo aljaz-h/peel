@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { expect, test } from '@playwright/test';
 
 async function ensureLoggedIn(page: import('@playwright/test').Page) {
@@ -52,4 +53,34 @@ test('Batch 8 Hardening: CSP header, friendly +error.svelte 404, version display
     await page.goto(route, { waitUntil: 'networkidle' });
   }
   expect(cspViolations).toEqual([]);
+
+  // 5. Verify a 100 MB POST to /login is rejected early with 413 Payload Too Large
+  const baseUrl = new URL(page.url());
+  const status100Mb = await new Promise<number>((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: baseUrl.hostname,
+        port: Number(baseUrl.port || (baseUrl.protocol === 'https:' ? 443 : 80)),
+        path: '/login',
+        method: 'POST',
+        headers: {
+          origin: baseUrl.origin,
+          'content-type': 'application/x-www-form-urlencoded',
+          'content-length': String(100 * 1024 * 1024)
+        }
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+        req.destroy();
+      }
+    );
+    req.on('error', (err) => {
+      // Ignore ECONNRESET after server sends 413 and closes
+      if ((err as NodeJS.ErrnoException).code === 'ECONNRESET') return;
+      reject(err);
+    });
+    req.write('username=alex&password=x');
+  });
+  expect(status100Mb).toBe(413);
 });

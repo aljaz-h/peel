@@ -31,6 +31,7 @@ COPY --from=builder --chown=peel:peel /app/build ./build
 COPY --from=builder --chown=peel:peel /app/drizzle ./drizzle
 COPY --from=builder --chown=peel:peel /app/scripts/reset-2fa.mjs ./scripts/reset-2fa.mjs
 COPY --from=builder --chown=peel:peel /app/scripts/check-integrity.mjs ./scripts/check-integrity.mjs
+COPY --from=builder --chown=peel:peel /app/scripts/repair-splits.mjs ./scripts/repair-splits.mjs
 COPY --from=builder --chown=peel:peel /app/node_modules ./node_modules
 COPY --from=builder --chown=peel:peel /app/package.json ./package.json
 

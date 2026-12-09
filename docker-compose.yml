@@ -19,11 +19,9 @@ services:
       BODY_SIZE_LIMIT: 125829120
       ORIGIN: ${ORIGIN:-http://localhost:3000}
       SECURE_COOKIES: ${SECURE_COOKIES:-false}
-      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-off}
       PROTOCOL_HEADER: ${PROTOCOL_HEADER:-x-forwarded-proto}
       HOST_HEADER: ${HOST_HEADER:-x-forwarded-host}
-      ADDRESS_HEADER: ${ADDRESS_HEADER:-x-forwarded-for}
-      XFF_DEPTH: ${XFF_DEPTH:-1}
       SECRETS_KEY: ${SECRETS_KEY:-}
       BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
     volumes:

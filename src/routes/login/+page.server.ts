@@ -17,6 +17,7 @@ import {
 } from '#lib/server/auth/totp';
 import { getDb, getDbHandle } from '#lib/server/db';
 import { passkeys, users } from '#lib/server/db/schema';
+import { resolveClientIp } from '#lib/server/http/client-ip';
 import { emitNotificationEvent } from '#lib/server/notifications/center';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -74,12 +75,7 @@ export const actions: Actions = {
 
     const handle = getDbHandle();
     const db = handle.db;
-    let clientIp = 'unknown';
-    try {
-      clientIp = getClientAddress();
-    } catch {
-      clientIp = 'unknown';
-    }
+    const clientIp = resolveClientIp(request, getClientAddress);
 
     const limit = checkLoginRateLimit(db, clientIp, parsed.data.username);
     if (!limit.allowed) {
@@ -158,12 +154,7 @@ export const actions: Actions = {
     const code = String(formData.get('code') ?? '').trim();
     const useRecoveryCode = formData.get('useRecoveryCode') === 'true';
 
-    let clientIp = 'unknown';
-    try {
-      clientIp = getClientAddress();
-    } catch {
-      clientIp = 'unknown';
-    }
+    const clientIp = resolveClientIp(request, getClientAddress);
 
     const res = verifyTwoFactorLoginCode(handle, pending.ownerId, code, clientIp, {
       useRecoveryCode
