@@ -114,6 +114,13 @@
     }
   }
 
+  @media (max-width: 400px) {
+    .segmented__btn {
+      padding: 0 8px;
+      font-size: 0.78125rem;
+    }
+  }
+
   .segmented__btn:hover:not(.segmented__btn--active) {
     color: var(--text);
   }

@@ -89,9 +89,9 @@ test.describe.serial('Phases 2–5 — Recurring, Forecast, Goals, What-if, Stat
   }) => {
     await ensureLoggedIn(page);
 
-    // Home: Safe to spend breakdown modal + SVG forecast stripe pattern
+    // Home: Safe to spend breakdown modal + SVG forecast line
     await page.goto('/');
-    await expect(page.locator('pattern#peel-forecast-stripes')).toHaveCount(1);
+    await expect(page.locator('svg.forecast-svg path[stroke-dasharray]').first()).toBeVisible();
     await page.getByRole('button', { name: /Inspect Safe to spend breakdown/i }).click();
     await expect(page.getByRole('dialog').getByText('Safe to spend breakdown')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();

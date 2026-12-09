@@ -37,6 +37,7 @@
 <style>
   .table-wrap {
     width: 100%;
+    overflow-x: auto;
     container-type: inline-size;
   }
 
@@ -52,6 +53,7 @@
     font-size: 0.8125rem;
     font-weight: 500;
     color: var(--muted);
+    white-space: nowrap;
   }
 
   thead th.align-right {

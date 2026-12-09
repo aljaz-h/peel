@@ -11,6 +11,7 @@
     Switch,
     showToast
   } from '#lib/components/ui';
+  import { formatShortDate } from '#lib/domain/dates';
   import { formatCents, parseMoneyToCents } from '#lib/domain/money';
   import { simulateWhatIf } from '#lib/domain/what-if';
   import { affordabilityModal } from '#lib/stores/affordability.svelte';
@@ -119,6 +120,59 @@
       amountCents: Math.max(0, earnCents),
       recurringMonthly: earnRecurring
     });
+  });
+
+  const paydayChart = $derived.by(() => {
+    const pts = data.paydaySeries;
+    if (!pts || pts.length < 2) return null;
+    const deltaCents = simulation.afterSafeToSpendCents - simulation.beforeSafeToSpendCents;
+    const beforeVals = pts.map((p) => p.balanceCents / 100);
+    const afterVals = pts.map((p) => (p.balanceCents + deltaCents) / 100);
+    const allVals = [...beforeVals, ...afterVals];
+    let min = Math.min(...allVals);
+    let max = Math.max(...allVals);
+    if (min === max) {
+      const pad = Math.max(50, Math.abs(max) * 0.2);
+      min -= pad;
+      max += pad;
+    } else {
+      const span = max - min;
+      min -= span * 0.14;
+      max += span * 0.14;
+    }
+    const W = 420;
+    const H = 128;
+    const PAD = { top: 14, right: 12, bottom: 24, left: 12 };
+    const plotW = W - PAD.left - PAD.right;
+    const plotH = H - PAD.top - PAD.bottom;
+    const span = Math.max(1, max - min);
+    const stepX = plotW / Math.max(1, pts.length - 1);
+
+    const toPath = (vals: number[]) =>
+      vals
+        .map((v, i) => {
+          const x = PAD.left + i * stepX;
+          const y = PAD.top + ((max - v) / span) * plotH;
+          return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        })
+        .join(' ');
+
+    const zeroY = min < 0 && max > 0 ? PAD.top + ((max - 0) / span) * plotH : null;
+
+    return {
+      W,
+      H,
+      PAD,
+      plotH,
+      min,
+      max,
+      zeroY,
+      hasDelta: deltaCents !== 0,
+      beforePath: toPath(beforeVals),
+      afterPath: toPath(afterVals),
+      startLabel: formatShortDate(pts[0]!.date, preferences.locale),
+      endLabel: `Payday · ${formatShortDate(pts[pts.length - 1]!.date, preferences.locale)}`
+    };
   });
 
   function resetAll() {
@@ -283,6 +337,101 @@
         </div>
       </div>
 
+      {#if paydayChart}
+        <div class="payday-chart" aria-label="Balance until payday before and after">
+          <div class="payday-chart__head">
+            <span class="payday-chart__title">Balance until payday</span>
+            <div class="payday-chart__legend">
+              <span class="legend-item">
+                <span class="legend-line legend-line--before" aria-hidden="true"></span>
+                Before
+              </span>
+              <span class="legend-item">
+                <span
+                  class="legend-line"
+                  class:legend-line--coral={simulation.isShort}
+                  class:legend-line--lime={!simulation.isShort}
+                  aria-hidden="true"
+                ></span>
+                After
+              </span>
+            </div>
+          </div>
+
+          <svg
+            viewBox="0 0 {paydayChart.W} {paydayChart.H}"
+            class="payday-chart__svg"
+            role="img"
+            aria-label="Projected balance path until payday before and after this change"
+          >
+            <line
+              x1={paydayChart.PAD.left}
+              y1={paydayChart.PAD.top}
+              x2={paydayChart.W - paydayChart.PAD.right}
+              y2={paydayChart.PAD.top}
+              stroke="var(--border-subtle)"
+              stroke-width="1"
+            />
+            <line
+              x1={paydayChart.PAD.left}
+              y1={paydayChart.PAD.top + paydayChart.plotH}
+              x2={paydayChart.W - paydayChart.PAD.right}
+              y2={paydayChart.PAD.top + paydayChart.plotH}
+              stroke="var(--border-subtle)"
+              stroke-width="1"
+            />
+            {#if paydayChart.zeroY !== null}
+              <line
+                x1={paydayChart.PAD.left}
+                y1={paydayChart.zeroY}
+                x2={paydayChart.W - paydayChart.PAD.right}
+                y2={paydayChart.zeroY}
+                stroke="var(--coral-text)"
+                stroke-width="1"
+                stroke-dasharray="3 3"
+                opacity="0.7"
+              />
+            {/if}
+
+            <path
+              d={paydayChart.beforePath}
+              fill="none"
+              stroke="var(--muted)"
+              stroke-width="2"
+              stroke-dasharray="5 4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d={paydayChart.afterPath}
+              fill="none"
+              stroke={simulation.isShort ? 'var(--coral-text)' : 'var(--lime)'}
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+
+            <text
+              x={paydayChart.PAD.left}
+              y={paydayChart.H - 6}
+              fill="var(--muted)"
+              font-size="11"
+            >
+              {paydayChart.startLabel}
+            </text>
+            <text
+              x={paydayChart.W - paydayChart.PAD.right}
+              y={paydayChart.H - 6}
+              text-anchor="end"
+              fill="var(--muted)"
+              font-size="11"
+            >
+              {paydayChart.endLabel}
+            </text>
+          </svg>
+        </div>
+      {/if}
+
       {#if simulation.yearlyImpactCents !== null && simulation.yearlyImpactCents > 0}
         <div class="suggestion-box">
           <p class="suggestion-title">
@@ -427,7 +576,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 20px;
-    align-items: start;
+    align-items: stretch;
   }
 
   .try-card,
@@ -435,6 +584,71 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+    height: 100%;
+  }
+
+  .payday-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .payday-chart__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .payday-chart__title {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .payday-chart__legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .legend-line {
+    display: inline-block;
+    width: 14px;
+    height: 0;
+    border-top: 2px solid var(--muted);
+  }
+
+  .legend-line--before {
+    border-top-style: dashed;
+    border-top-color: var(--muted);
+  }
+
+  .legend-line--lime {
+    border-top-color: var(--lime);
+  }
+
+  .legend-line--coral {
+    border-top-color: var(--coral-text);
+  }
+
+  .payday-chart__svg {
+    width: 100%;
+    height: 128px;
+    display: block;
+    overflow: visible;
   }
 
   .card-head {

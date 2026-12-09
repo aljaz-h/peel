@@ -40,9 +40,37 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
       };
     });
 
+  // Build a compact before-payday balance series (today -> bill dates -> payday)
+  const billsByDate = new Map<string, number>();
+  for (const b of overview.safeToSpend.unpaidBills) {
+    billsByDate.set(b.effectiveDueDate, (billsByDate.get(b.effectiveDueDate) ?? 0) + b.amountCents);
+  }
+  const nextPayday = overview.safeToSpend.payday.nextPaydayDate;
+  const sortedBillDates = [...billsByDate.keys()]
+    .filter((d) => d >= today && d <= nextPayday)
+    .sort();
+
+  let runningCents = overview.safeToSpend.spendableBalanceCents;
+  const paydaySeries: Array<{ date: string; balanceCents: number }> = [
+    { date: today, balanceCents: runningCents }
+  ];
+  for (const d of sortedBillDates) {
+    runningCents -= billsByDate.get(d) ?? 0;
+    if (d === today) {
+      paydaySeries[0] = { date: today, balanceCents: runningCents };
+    } else {
+      paydaySeries.push({ date: d, balanceCents: runningCents });
+    }
+  }
+  if (paydaySeries[paydaySeries.length - 1]?.date !== nextPayday) {
+    paydaySeries.push({ date: nextPayday, balanceCents: runningCents });
+  }
+
   return {
     today,
+    nextPaydayDate: nextPayday,
     safeToSpendCents: overview.safeToSpend.safeToSpendCents,
+    paydaySeries,
     goals: overview.goals.filter((g) => g.savedCents > 0),
     activeSubs
   };

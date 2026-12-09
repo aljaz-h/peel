@@ -25,6 +25,7 @@
     "db:migrate": "tsx src/lib/server/db/migrate-cli.ts",
     "db:check": "node scripts/check-integrity.mjs",
     "db:repair-splits": "node scripts/repair-splits.mjs",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "seed:500k": "tsx scripts/seed-500k.ts",
     "auth:reset-2fa": "node scripts/reset-2fa.mjs"
   },

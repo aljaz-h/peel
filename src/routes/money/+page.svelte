@@ -666,12 +666,14 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    align-items: stretch;
   }
 
   .kpi-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    height: 100%;
   }
 
   .kpi-card__label {
@@ -680,7 +682,8 @@
     color: var(--muted);
   }
 
-  .peel-card--lime .kpi-card__label {
+  .peel-card--lime .kpi-card__label,
+  .peel-card--coral .kpi-card__label {
     color: var(--ink);
   }
 
@@ -707,7 +710,7 @@
 
   .filters {
     display: grid;
-    grid-template-columns: auto minmax(180px, 1.3fr) minmax(150px, 1fr) minmax(170px, 1fr);
+    grid-template-columns: auto minmax(160px, 1.3fr) minmax(135px, 1fr) minmax(155px, 1fr) auto;
     gap: 12px;
     align-items: end;
   }
@@ -917,6 +920,11 @@
     align-items: flex-end;
   }
 
+  .filters__details :global(.peel-btn) {
+    min-height: 48px;
+    white-space: nowrap;
+  }
+
   .cell-notes {
     max-width: 200px;
     overflow: hidden;
@@ -927,7 +935,9 @@
   .amount-with-dir {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
+    width: 100%;
   }
 
   .amount-with-dir :global(.dir-icon) {

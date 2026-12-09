@@ -6,9 +6,10 @@
 
   interface Props {
     recap: MonthlyRecapData;
+    showNoSpendStreaks?: boolean;
   }
 
-  let { recap }: Props = $props();
+  let { recap, showNoSpendStreaks = false }: Props = $props();
 
   // Amounts hidden by default so the image is safe to share
   let hideAmounts = $state(true);
@@ -50,19 +51,33 @@
     ctx.font = '700 40px system-ui, -apple-system, sans-serif';
     ctx.fillText(`PEEL · ${recap.monthLabel.toUpperCase()} RECAP`, pad + 64, pad + 110);
 
-    ctx.font = '800 132px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${recap.noSpendDays}`, pad + 64, pad + 310);
+    if (showNoSpendStreaks) {
+      ctx.font = '800 132px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${recap.noSpendDays}`, pad + 64, pad + 310);
 
-    ctx.font = '700 48px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      recap.noSpendDays === 1 ? 'day without spending' : 'days without spending',
-      pad + 64,
-      pad + 380
-    );
+      ctx.font = '700 48px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        recap.noSpendDays === 1 ? 'day without spending' : 'days without spending',
+        pad + 64,
+        pad + 380
+      );
 
-    ctx.font = '500 34px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = 'rgba(18, 19, 22, 0.78)';
-    ctx.fillText(`out of ${recap.daysElapsed} days so far`, pad + 64, pad + 440);
+      ctx.font = '500 34px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = 'rgba(18, 19, 22, 0.78)';
+      ctx.fillText(`out of ${recap.daysElapsed} days so far`, pad + 64, pad + 440);
+    } else {
+      ctx.fillStyle = 'rgba(18, 19, 22, 0.72)';
+      ctx.font = '600 34px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Top category', pad + 64, pad + 240);
+
+      ctx.fillStyle = '#121316';
+      ctx.font = '800 84px system-ui, -apple-system, sans-serif';
+      ctx.fillText(recap.topCategoryName ?? 'None yet', pad + 64, pad + 345);
+
+      ctx.font = '500 34px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = 'rgba(18, 19, 22, 0.78)';
+      ctx.fillText(`${recap.daysElapsed} days tracked so far`, pad + 64, pad + 420);
+    }
 
     // Divider
     ctx.fillStyle = 'rgba(18, 19, 22, 0.16)';
@@ -106,19 +121,35 @@
 
   <div class="recap-preview">
     <p class="recap-preview__eyebrow">{recap.monthLabel} snapshot</p>
-    <p class="recap-preview__big font-display">
-      {recap.noSpendDays}
-      <span>{recap.noSpendDays === 1 ? 'day' : 'days'} without spending</span>
-    </p>
-    <p class="recap-preview__meta">
-      Top category: <strong>{recap.topCategoryName ?? 'None yet'}</strong>
-      {#if !hideAmounts}
-        · Total spent:
-        <strong class="peel-amount" data-blur={preferences.blurAmounts}>
-          {formattedTotalSpent}
-        </strong>
-      {/if}
-    </p>
+    {#if showNoSpendStreaks}
+      <p class="recap-preview__big font-display">
+        {recap.noSpendDays}
+        <span>{recap.noSpendDays === 1 ? 'day' : 'days'} without spending</span>
+      </p>
+      <p class="recap-preview__meta">
+        Top category: <strong>{recap.topCategoryName ?? 'None yet'}</strong>
+        {#if !hideAmounts}
+          · Total spent:
+          <strong class="peel-amount" data-blur={preferences.blurAmounts}>
+            {formattedTotalSpent}
+          </strong>
+        {/if}
+      </p>
+    {:else}
+      <p class="recap-preview__big font-display">
+        {recap.topCategoryName ?? 'No spending yet'}
+        <span>top category</span>
+      </p>
+      <p class="recap-preview__meta">
+        {recap.daysElapsed} {recap.daysElapsed === 1 ? 'day' : 'days'} tracked
+        {#if !hideAmounts}
+          · Total spent:
+          <strong class="peel-amount" data-blur={preferences.blurAmounts}>
+            {formattedTotalSpent}
+          </strong>
+        {/if}
+      </p>
+    {/if}
   </div>
 
   <div class="recap-card__foot">
@@ -128,7 +159,7 @@
       label="Hide amounts"
       bind:checked={hideAmounts}
     />
-    <span class="recap-card__note">Created on your device — nothing leaves Peel.</span>
+    <span class="recap-card__note">Created on your device. Nothing leaves Peel.</span>
   </div>
 </section>
 

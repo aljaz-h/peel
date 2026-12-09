@@ -70,10 +70,7 @@
   let cancelByDate = $state('');
   let autoPost = $state(false);
 
-  // Reminders switches
-  let notifyBillReminders = $derived(data.reminders.notifyBillReminders);
-  let notifyPriceChanges = $derived(data.reminders.notifyPriceChanges);
-  let notifyEmailEnabled = $derived(data.reminders.notifyEmailEnabled);
+  // Reminders live in Settings -> Notifications
 
   const filterSegments = [
     { value: 'all', label: 'All' },
@@ -628,7 +625,7 @@
     <section class="peel-card cushion-card" aria-labelledby="cushion-heading">
       <div class="card-head">
         <h2 id="cushion-heading">Yearly & quarterly bill cushion</h2>
-        <span class="muted">Virtual reserve — no transfers</span>
+        <span class="muted">Virtual reserve, no transfers</span>
       </div>
 
       <div class="cushion-list">
@@ -719,50 +716,21 @@
     </section>
   {/if}
 
-  <!-- Reminders card (matching Subs mockup) -->
-  <section class="peel-card reminders-card" aria-labelledby="reminders-heading">
-    <h2 id="reminders-heading">Reminders</h2>
-
-    <form
-      method="POST"
-      action="?/saveReminders"
-      class="reminders-form"
-      use:enhance={() => {
-        return async ({ result, update }) => {
-          await update({ reset: false });
-          if (result.type === 'success') showToast('Reminder preferences saved');
-        };
-      }}
-    >
-      <Switch
-        id="rem-before"
-        name="notifyBillReminders"
-        label="Remind me {data.reminders.remindBeforeDays} days before"
-        bind:checked={notifyBillReminders}
-      />
-
-      <Switch
-        id="rem-price"
-        name="notifyPriceChanges"
-        label="Warn me when a price changes"
-        bind:checked={notifyPriceChanges}
-      />
-
-      <Switch
-        id="rem-email"
-        name="notifyEmailEnabled"
-        label="Also send email"
-        description="Configure SMTP details in Settings."
-        bind:checked={notifyEmailEnabled}
-      />
-
-      <div class="rem-actions">
-        <Button type="submit" variant="secondary" size="sm">Save reminders</Button>
-        <Button href="/settings/notifications" variant="outline" size="sm">
-          Push & SMTP setup
-        </Button>
-      </div>
-    </form>
+  <!-- Reminders shortcut -->
+  <section class="peel-card reminders-link-card" aria-labelledby="reminders-heading">
+    <div class="reminders-link-card__text">
+      <h2 id="reminders-heading">Reminders</h2>
+      <p class="muted">
+        {#if data.reminders.notifyBillReminders}
+          Bill alerts are on ({data.reminders.remindBeforeDays} days before).
+        {:else}
+          Bill and price-change alerts are managed in Settings.
+        {/if}
+      </p>
+    </div>
+    <Button href="/settings/notifications" variant="secondary" size="sm">
+      Settings → Notifications
+    </Button>
   </section>
 </div>
 
@@ -1067,12 +1035,14 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    align-items: stretch;
   }
 
   .kpi-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    height: 100%;
   }
 
   .kpi-label {
@@ -1096,11 +1066,25 @@
     color: var(--ink);
   }
 
-  .list-card,
-  .reminders-card {
+  .list-card {
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+
+  .reminders-link-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 18px 24px;
+  }
+
+  .reminders-link-card__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   .list-head {
@@ -1255,18 +1239,10 @@
     font-weight: 600;
   }
 
-  .reminders-form,
   .modal-form {
     display: flex;
     flex-direction: column;
     gap: 16px;
-  }
-
-  .rem-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding-top: 4px;
   }
 
   .two-col {

@@ -63,12 +63,19 @@
     { value: 'withdraw', label: 'Withdraw' }
   ] as const;
 
-  function openNewGoal() {
+  const goalPresets = [
+    { label: 'Emergency fund', name: 'Emergency fund', target: '3000', monthly: '200' },
+    { label: 'Holiday', name: 'Holiday', target: '1500', monthly: '150' },
+    { label: 'New phone', name: 'New phone', target: '800', monthly: '100' },
+    { label: 'Custom', name: '', target: '', monthly: '50' }
+  ] as const;
+
+  function openNewGoal(preset?: { name: string; target: string; monthly: string }) {
     editing = null;
-    goalName = '';
+    goalName = preset?.name ?? '';
     goalAccountId = data.accounts[0]?.id ?? '';
-    goalTarget = '';
-    goalMonthly = '50';
+    goalTarget = preset?.target ?? '';
+    goalMonthly = preset?.monthly ?? '50';
     goalTargetDate = '';
     goalInitialSaved = '0';
     editModalOpen = true;
@@ -125,7 +132,7 @@
 <div class="goals-page">
   <div class="page-head">
     <h1>Things you’re saving for</h1>
-    <Button variant="primary" onclick={openNewGoal}>
+    <Button variant="primary" onclick={() => openNewGoal()}>
       <Plus size={18} weight="bold" aria-hidden="true" />
       <span>New goal</span>
     </Button>
@@ -144,10 +151,20 @@
   {#if goalList.length === 0}
     <EmptyState
       title="No goals yet"
-      description="Pick something to save for. Link each goal to a spendable or savings account."
+      description="Pick something to save for, or start from a common goal below."
     >
       {#snippet action()}
-        <Button variant="primary" onclick={openNewGoal}>New goal</Button>
+        <div class="goal-preset-chips">
+          {#each goalPresets as preset (preset.label)}
+            <Button
+              variant={preset.label === 'Custom' ? 'primary' : 'outline'}
+              size="sm"
+              onclick={() => openNewGoal(preset)}
+            >
+              {preset.label}
+            </Button>
+          {/each}
+        </div>
       {/snippet}
     </EmptyState>
   {:else}
@@ -155,6 +172,7 @@
 
     <div
       class="goals-grid"
+      class:goals-grid--even={goalList.length === 2 || goalList.length === 4}
       aria-label="Savings goals"
       use:dndzone={{
         items: goalList,
@@ -465,10 +483,22 @@
     }
   }
 
+  .goal-preset-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
   .goals-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    align-items: stretch;
+  }
+
+  .goals-grid--even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   :global(:root[data-width='wide']) .goals-grid,
@@ -476,10 +506,16 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  :global(:root[data-width='wide']) .goals-grid--even,
+  :global(:root[data-width='full']) .goals-grid--even {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+
   .goal-card {
     display: flex;
     flex-direction: column;
     gap: 16px;
+    height: 100%;
     cursor: grab;
   }
 
@@ -533,7 +569,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-top: 4px;
+    margin-top: auto;
+    padding-top: 4px;
   }
 
   .modal-form {

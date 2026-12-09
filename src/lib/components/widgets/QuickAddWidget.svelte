@@ -10,13 +10,9 @@
 <section class="peel-card widget-card" aria-labelledby="widget-quickadd-heading">
   <h2 id="widget-quickadd-heading">Quick actions</h2>
   <div class="qa-grid">
-    <Button variant="primary" size="sm" onclick={() => quickAddModal.openPrefilled({ type: 'expense' })}>
-      <Plus size={16} weight="bold" aria-hidden="true" />
-      <span>Expense</span>
-    </Button>
     <Button variant="secondary" size="sm" onclick={() => quickAddModal.openPrefilled({ type: 'income' })}>
       <Plus size={16} weight="bold" aria-hidden="true" />
-      <span>Income</span>
+      <span>Add income</span>
     </Button>
     <Button variant="outline" size="sm" onclick={() => affordabilityModal.openModal()}>
       Can I afford?

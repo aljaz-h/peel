@@ -25,24 +25,31 @@ test('Batch 5: optional features start off, weekly check-in walkthrough, monthly
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.getByRole('heading', { name: /Weekly check-in/i })).toHaveCount(0);
 
-  // 2. Stats: Monthly recap has Hide amounts ON by default, downloads local PNG, and streaks start OFF
+  // 2. Stats: Monthly recap has Hide amounts ON by default, downloads local PNG, and streaks card is hidden when OFF
   await page.goto('/stats', { waitUntil: 'networkidle' });
   const hideAmountsSwitch = page.getByRole('switch', { name: /Hide amounts/i });
   await expect(hideAmountsSwitch).toBeVisible();
   await expect(hideAmountsSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('heading', { name: /No-spend streak/i })).toHaveCount(0);
+  await expect(page.getByText(/days? without spending/i)).toHaveCount(0);
 
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: /Save image/i }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^peel-recap-\d{4}-\d{2}\.png$/);
 
-  const streaksSwitch = page.getByRole('switch', { name: /Show streaks/i });
+  // 3. Settings: enable No-spend streaks and Weekly check-in
+  await page.goto('/settings/extras', { waitUntil: 'networkidle' });
+  const streaksSwitch = page.getByRole('switch', { name: /Show no-spend streaks/i });
   await expect(streaksSwitch).toHaveAttribute('aria-checked', 'false');
   await streaksSwitch.click();
   await expect(streaksSwitch).toHaveAttribute('aria-checked', 'true');
+
+  // Verify streak card now appears on Stats
+  await page.goto('/stats', { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { name: /No-spend streak/i })).toBeVisible();
   await expect(page.getByText(/Best so far|A calm start/i)).toBeVisible();
 
-  // 3. Settings: enable Weekly check-in, then complete it on Home
   await page.goto('/settings/extras', { waitUntil: 'networkidle' });
   const checkinSwitch = page.getByRole('switch', { name: /Weekly check-in/i });
   await expect(checkinSwitch).toHaveAttribute('aria-checked', 'false');

@@ -204,9 +204,11 @@
     </section>
   {/if}
 
-  <div class="extras-grid">
-    <MonthlyRecapCard recap={data.recap} />
-    <NoSpendStreakCard enabled={data.showNoSpendStreaks} streak={data.streak} />
+  <div class="extras-grid" class:extras-grid--single={!data.showNoSpendStreaks}>
+    <MonthlyRecapCard recap={data.recap} showNoSpendStreaks={data.showNoSpendStreaks} />
+    {#if data.showNoSpendStreaks}
+      <NoSpendStreakCard enabled={data.showNoSpendStreaks} streak={data.streak} />
+    {/if}
   </div>
 </div>
 
@@ -221,6 +223,11 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
+    align-items: stretch;
+  }
+
+  .extras-grid--single {
+    grid-template-columns: 1fr;
   }
 
   @media (max-width: 760px) {
@@ -260,7 +267,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
     gap: 20px;
-    align-items: start;
+    align-items: stretch;
   }
 
   :global(:root[data-width='wide']) .stats-main,

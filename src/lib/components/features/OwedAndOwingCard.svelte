@@ -178,7 +178,7 @@
                 You owe <strong>{d.personName}</strong>
               {/if}
               {#if d.dueDate}
-                <span class="owed-row__due">, by {formatShortDate(d.dueDate, preferences.locale)}</span>
+                <span class="owed-row__due">· due {formatShortDate(d.dueDate, preferences.locale)}</span>
               {/if}
             </span>
             {#if d.paidCents > 0 || d.note}

@@ -129,12 +129,21 @@ html.theme-transitioning .field__input {
   background-color: var(--lime);
   border-color: transparent;
   color: var(--ink);
+  --muted: var(--ink);
 }
 
 .peel-card--coral {
   background-color: var(--coral);
   border-color: transparent;
   color: var(--ink);
+  --muted: var(--ink);
+}
+
+.peel-card--sky {
+  background-color: var(--sky);
+  border-color: transparent;
+  color: var(--ink);
+  --muted: var(--ink);
 }
 
 /* Mono non-color signifiers: error/warning cards & income states use shape/weight/border */

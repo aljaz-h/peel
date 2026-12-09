@@ -52,6 +52,39 @@
   const isCustomActive = $derived(isPhoneViewport ? data.isCustomMobile : data.isCustomDesktop);
   const visibleCustomWidgets = $derived(activeLayout.filter((w) => w.visible));
 
+  function isCollapsibleEmpty(id: string): boolean {
+    if (id === 'upcoming-bills') return data.comingUp.length === 0;
+    if (id === 'goals') return data.topGoals.length === 0;
+    if (id === 'subscriptions-total')
+      return data.subscriptionsSummary.activeCount === 0 && data.subscriptionsSummary.monthlyCents === 0;
+    if (id === 'owed-owing')
+      return data.owedSummary.owedToMeCents === 0 && data.owedSummary.iOweCents === 0;
+    if (id === 'favorites') return data.favorites.length === 0;
+    return false;
+  }
+
+  const EMPTY_WIDGET_LINKS: Record<string, { label: string; href: string }> = {
+    'upcoming-bills': { label: 'Coming up', href: '/subs' },
+    goals: { label: 'Goals', href: '/goals' },
+    'subscriptions-total': { label: 'Subscriptions', href: '/subs' },
+    'owed-owing': { label: 'Owed & owing', href: '/money' },
+    favorites: { label: 'Favorites', href: '/money' }
+  };
+
+  const collapsedCustomEmpty = $derived(
+    visibleCustomWidgets
+      .filter((w) => isCollapsibleEmpty(w.id))
+      .map((w) => EMPTY_WIDGET_LINKS[w.id])
+      .filter((x): x is { label: string; href: string } => Boolean(x))
+  );
+
+  const collapsedDefaultEmpty = $derived.by(() => {
+    const out: Array<{ label: string; href: string }> = [];
+    if (data.comingUp.length === 0) out.push({ label: 'Coming up', href: '/subs' });
+    if (data.topGoals.length === 0) out.push({ label: 'Goals', href: '/goals' });
+    return out;
+  });
+
   async function saveHomeLayout(next: HomeWidgetConfig[]) {
     savingLayout = true;
     try {
@@ -292,7 +325,7 @@
               <ForecastChart points={data.forecast} />
             </section>
           </div>
-        {:else if widget.id === 'upcoming-bills'}
+        {:else if widget.id === 'upcoming-bills' && data.comingUp.length > 0}
           <div class="home-slot home-slot--{widget.size}">
             <section class="peel-card coming-card" aria-labelledby="coming-heading-custom">
               <div class="card-head">
@@ -353,7 +386,7 @@
               />
             </section>
           </div>
-        {:else if widget.id === 'goals'}
+        {:else if widget.id === 'goals' && data.topGoals.length > 0}
           <div class="home-slot home-slot--{widget.size}">
             <section class="peel-card goals-card" aria-labelledby="home-goals-heading-custom">
               <div class="card-head">
@@ -429,11 +462,11 @@
           <div class="home-slot home-slot--{widget.size}">
             <NetWorthWidget {...data.netWorthSummary} />
           </div>
-        {:else if widget.id === 'subscriptions-total'}
+        {:else if widget.id === 'subscriptions-total' && (data.subscriptionsSummary.activeCount > 0 || data.subscriptionsSummary.monthlyCents > 0)}
           <div class="home-slot home-slot--{widget.size}">
             <SubscriptionsTotalWidget {...data.subscriptionsSummary} />
           </div>
-        {:else if widget.id === 'owed-owing'}
+        {:else if widget.id === 'owed-owing' && (data.owedSummary.owedToMeCents > 0 || data.owedSummary.iOweCents > 0)}
           <div class="home-slot home-slot--{widget.size}">
             <OwedOwingWidget {...data.owedSummary} />
           </div>
@@ -441,7 +474,7 @@
           <div class="home-slot home-slot--{widget.size}">
             <QuickAddWidget />
           </div>
-        {:else if widget.id === 'favorites'}
+        {:else if widget.id === 'favorites' && data.favorites.length > 0}
           <div class="home-slot home-slot--{widget.size}">
             <FavoritesWidget
               favorites={data.favorites}
@@ -452,6 +485,19 @@
           </div>
         {/if}
       {/each}
+
+      {#if collapsedCustomEmpty.length > 0}
+        <div class="home-slot home-slot--full">
+          <div class="peel-card nothing-yet-row" aria-label="Empty sections">
+            <span class="nothing-yet-row__label">Nothing yet</span>
+            <div class="nothing-yet-row__links">
+              {#each collapsedCustomEmpty as item (item.label)}
+                <a href={item.href} class="nothing-yet-chip">{item.label} →</a>
+              {/each}
+            </div>
+          </div>
+        </div>
+      {/if}
     </div>
   {:else}
   <div class="home-grid">
@@ -558,7 +604,7 @@
             <h2 id="forecast-heading">What’s next</h2>
           </div>
           <div class="forecast-controls">
-            <span class="muted">striped = forecast</span>
+            <span class="muted">dashed = projected</span>
             <div class="horizon-pills" role="group" aria-label="Forecast range">
               {#each horizons as m (m)}
                 <button
@@ -581,15 +627,13 @@
 
     <!-- Right Column: Coming up + Month TickBar + Goals -->
     <div class="home-col">
-      <section class="peel-card coming-card" aria-labelledby="coming-heading">
-        <div class="card-head">
-          <h2 id="coming-heading">Coming up</h2>
-          <a href="/subs" class="muted-link">next 7 days</a>
-        </div>
+      {#if data.comingUp.length > 0}
+        <section class="peel-card coming-card" aria-labelledby="coming-heading">
+          <div class="card-head">
+            <h2 id="coming-heading">Coming up</h2>
+            <a href="/subs" class="muted-link">next 7 days</a>
+          </div>
 
-        {#if data.comingUp.length === 0}
-          <p class="empty-copy">Nothing due in the next 7 days.</p>
-        {:else}
           <div class="coming-list">
             {#each data.comingUp as item (item.ruleId + item.originalDueDate)}
               {@const badge = dateBadgeParts(item.dueDate)}
@@ -619,17 +663,17 @@
               </a>
             {/each}
           </div>
-        {/if}
 
-        <div class="coming-foot">
-          <Switch
-            id="home-remind-bills"
-            label="Remind me before bills"
-            checked={remindBeforeBills}
-            onchange={(v) => void toggleBillReminders(v)}
-          />
-        </div>
-      </section>
+          <div class="coming-foot">
+            <Switch
+              id="home-remind-bills"
+              label="Remind me before bills"
+              checked={remindBeforeBills}
+              onchange={(v) => void toggleBillReminders(v)}
+            />
+          </div>
+        </section>
+      {/if}
 
       {#if data.weeklyCheckin.due}
         <section class="peel-card checkin-home-card" aria-labelledby="home-checkin-heading">
@@ -766,17 +810,13 @@
         </div>
       </section>
 
-      <section class="peel-card goals-card" aria-labelledby="home-goals-heading">
-        <div class="card-head">
-          <h2 id="home-goals-heading">Goals</h2>
-          <a href="/goals" class="muted-link">View all</a>
-        </div>
+      {#if data.topGoals.length > 0}
+        <section class="peel-card goals-card" aria-labelledby="home-goals-heading">
+          <div class="card-head">
+            <h2 id="home-goals-heading">Goals</h2>
+            <a href="/goals" class="muted-link">View all</a>
+          </div>
 
-        {#if data.topGoals.length === 0}
-          <p class="empty-copy">
-            No goals yet. <a href="/goals" class="inline-link">Pick something to save for</a>.
-          </p>
-        {:else}
           <div class="goals-list">
             {#each data.topGoals as goal (goal.id)}
               <a href="/goals" class="goal-item">
@@ -804,8 +844,19 @@
               </a>
             {/each}
           </div>
-        {/if}
-      </section>
+        </section>
+      {/if}
+
+      {#if collapsedDefaultEmpty.length > 0}
+        <div class="peel-card nothing-yet-row" aria-label="Empty sections">
+          <span class="nothing-yet-row__label">Nothing yet</span>
+          <div class="nothing-yet-row__links">
+            {#each collapsedDefaultEmpty as item (item.label)}
+              <a href={item.href} class="nothing-yet-chip">{item.label} →</a>
+            {/each}
+          </div>
+        </div>
+      {/if}
     </div>
   </div>
   {/if}
@@ -846,7 +897,11 @@
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 20px;
-    align-items: start;
+    align-items: stretch;
+  }
+
+  .home-slot > :global(.peel-card) {
+    height: 100%;
   }
 
   .home-slot--sm {
@@ -859,6 +914,48 @@
 
   .home-slot--lg {
     grid-column: span 12;
+  }
+
+  .home-slot--full {
+    grid-column: 1 / -1;
+  }
+
+  .nothing-yet-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 20px;
+  }
+
+  .nothing-yet-row__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .nothing-yet-row__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nothing-yet-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    background-color: var(--raised);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text);
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .nothing-yet-chip:hover {
+    background-color: var(--raised-hover);
   }
 
   :global(:root[data-width='wide']) .home-slot--lg,

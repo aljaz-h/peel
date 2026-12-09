@@ -17,13 +17,16 @@
     bars.map((b) => ({
       ...b,
       value: b.spentCents / 100,
-      formattedValue: preferences.blurAmounts
-        ? '•••'
-        : formatCents(b.spentCents, {
-            currencyCode: preferences.currencyCode,
-            locale: preferences.locale,
-            hideWholeDecimals: true
-          })
+      formattedValue:
+        b.spentCents === 0
+          ? ''
+          : preferences.blurAmounts
+            ? '•••'
+            : formatCents(b.spentCents, {
+                currencyCode: preferences.currencyCode,
+                locale: preferences.locale,
+                hideWholeDecimals: true
+              })
     }))
   );
 
@@ -80,12 +83,16 @@
   {#if hovered}
     <p class="hover-readout tabular-nums" aria-live="polite">
       <strong>{hovered.label}</strong>:
-      {preferences.blurAmounts
-        ? '••••'
-        : formatCents(hovered.spentCents, {
-            currencyCode: preferences.currencyCode,
-            locale: preferences.locale
-          })}
+      {#if hovered.spentCents === 0}
+        <span class="muted">No data</span>
+      {:else}
+        {preferences.blurAmounts
+          ? '••••'
+          : formatCents(hovered.spentCents, {
+              currencyCode: preferences.currencyCode,
+              locale: preferences.locale
+            })}
+      {/if}
     </p>
   {/if}
 </figure>

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { scaleBand } from 'd3-scale';
-  import { Axis, Bar, Chart, Svg } from 'layerchart';
   import type { ForecastPoint } from '#lib/domain/forecast';
   import { formatCents } from '#lib/domain/money';
   import { preferences } from '#lib/stores/preferences.svelte';
@@ -11,100 +9,240 @@
 
   let { points }: Props = $props();
 
-  const patternId = 'peel-forecast-stripes';
-  const negPatternId = 'peel-forecast-neg';
-  let hovered = $state<ForecastPoint | null>(null);
+  let hoveredIdx = $state<number | null>(null);
 
-  const chartData = $derived(
-    points.map((p) => ({
-      ...p,
-      value: Math.max(0, p.balanceCents / 100)
-    }))
+  const W = 560;
+  const H = 196;
+  const PAD = { top: 18, right: 16, bottom: 30, left: 16 };
+  const plotW = W - PAD.left - PAD.right;
+  const plotH = H - PAD.top - PAD.bottom;
+
+  const hasMeaningfulData = $derived(
+    points.length > 0 && points.some((p) => p.balanceCents !== 0)
   );
 
-  const maxVal = $derived(Math.max(100, ...chartData.map((d) => d.value)) * 1.12);
+  const stats = $derived.by(() => {
+    if (points.length === 0) {
+      return { min: 0, max: 100, coords: [] as Array<{ x: number; y: number; pt: ForecastPoint }> };
+    }
+    const vals = points.map((p) => p.balanceCents / 100);
+    let min = Math.min(...vals);
+    let max = Math.max(...vals);
+    // Include 0 when values cross or sit near 0 so dips are legible
+    if (min < 0 && max > 0) {
+      // keep both sides
+    } else if (min === max) {
+      const pad = Math.max(50, Math.abs(max) * 0.2);
+      min -= pad;
+      max += pad;
+    } else {
+      const span = max - min;
+      min -= span * 0.12;
+      max += span * 0.12;
+    }
+    const span = Math.max(1, max - min);
+    const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
+
+    const coords = points.map((pt, i) => {
+      const x = points.length > 1 ? PAD.left + i * stepX : PAD.left + plotW / 2;
+      const y = PAD.top + ((max - pt.balanceCents / 100) / span) * plotH;
+      return { x, y, pt };
+    });
+    return { min, max, coords };
+  });
+
+  const zeroY = $derived.by(() => {
+    if (stats.min >= 0 || stats.max <= 0) return null;
+    const span = Math.max(1, stats.max - stats.min);
+    return PAD.top + ((stats.max - 0) / span) * plotH;
+  });
+
+  const linePath = $derived.by(() => {
+    const c = stats.coords;
+    if (c.length === 0) return '';
+    return c.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  });
+
+  const areaPath = $derived.by(() => {
+    const c = stats.coords;
+    if (c.length < 2) return '';
+    const baseY = zeroY ?? PAD.top + plotH;
+    const first = c[0]!;
+    const last = c[c.length - 1]!;
+    return `${linePath} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
+  });
+
+  const hovered = $derived(hoveredIdx !== null ? (points[hoveredIdx] ?? null) : null);
+
+  function fmtAxis(val: number): string {
+    if (preferences.blurAmounts) return '••••';
+    return formatCents(Math.round(val * 100), {
+      currencyCode: preferences.currencyCode,
+      locale: preferences.locale,
+      hideWholeDecimals: true
+    });
+  }
 </script>
 
 <figure class="forecast-figure">
-  <div class="chart-box">
-    <Chart
-      data={chartData}
-      x="label"
-      xScale={scaleBand().padding(0.18)}
-      y="value"
-      yDomain={[0, maxVal]}
-      padding={{ top: 10, bottom: 28, left: 4, right: 4 }}
-    >
-      <Svg>
-        <defs>
-          <pattern
-            id={patternId}
-            width="10"
-            height="10"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <rect width="10" height="10" fill="var(--card)" />
-            <rect width="4.5" height="10" fill="var(--sky)" />
-          </pattern>
-          <pattern
-            id={negPatternId}
-            width="8"
-            height="8"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(-45)"
-          >
-            <rect width="8" height="8" fill="var(--coral)" />
-            <line x1="0" y1="0" x2="0" y2="8" stroke="var(--ink)" stroke-width="2" />
-          </pattern>
-        </defs>
-
-        {#each chartData as pt (pt.date)}
-          <Bar
-            data={pt}
-            radius={10}
-            rounded="all"
-            fill={pt.balanceCents < 0
-              ? `url(#${negPatternId})`
-              : pt.isForecast
-                ? `url(#${patternId})`
-                : 'var(--lime)'}
-            stroke={pt.balanceCents < 0
-              ? 'var(--coral-text)'
-              : pt.isForecast
-                ? 'var(--sky)'
-                : 'none'}
-            strokeWidth={pt.isForecast || pt.balanceCents < 0 ? 1.5 : 0}
-            onpointerenter={() => (hovered = pt)}
-            onpointerleave={() => (hovered = null)}
-          />
-        {/each}
-
-        <Axis
-          placement="bottom"
-          rule={false}
-          tickLength={0}
-          tickLabelProps={{
-            fill: 'var(--muted)',
-            'font-size': 12,
-            'font-family': 'var(--font-body)'
-          }}
+  {#if !hasMeaningfulData}
+    <div class="forecast-empty">
+      <p class="forecast-empty__title">No balance forecast yet</p>
+      <p class="forecast-empty__sub">
+        Add an account balance or recurring bills and paydays to see your projected path.
+      </p>
+    </div>
+  {:else}
+    <div class="chart-box">
+      <svg
+        viewBox="0 0 {W} {H}"
+        class="forecast-svg"
+        role="img"
+        aria-label="Projected balance over time"
+      >
+        <!-- Subtle top and bottom reference lines -->
+        <line
+          x1={PAD.left}
+          y1={PAD.top}
+          x2={W - PAD.right}
+          y2={PAD.top}
+          stroke="var(--border-subtle)"
+          stroke-width="1"
         />
-      </Svg>
-    </Chart>
-  </div>
+        <line
+          x1={PAD.left}
+          y1={PAD.top + plotH}
+          x2={W - PAD.right}
+          y2={PAD.top + plotH}
+          stroke="var(--border-subtle)"
+          stroke-width="1"
+        />
 
-  {#if hovered}
+        <!-- Zero baseline when forecast crosses zero -->
+        {#if zeroY !== null}
+          <line
+            x1={PAD.left}
+            y1={zeroY}
+            x2={W - PAD.right}
+            y2={zeroY}
+            stroke="var(--coral-text)"
+            stroke-width="1.25"
+            stroke-dasharray="4 4"
+            opacity="0.7"
+          />
+          <text
+            x={W - PAD.right}
+            y={zeroY - 5}
+            text-anchor="end"
+            fill="var(--coral-text)"
+            font-size="11"
+            font-weight="600"
+          >
+            0
+          </text>
+        {/if}
+
+        <!-- Min / Max subtle axis labels -->
+        <text x={PAD.left} y={PAD.top - 5} fill="var(--muted)" font-size="11">
+          {fmtAxis(stats.max)}
+        </text>
+        <text x={PAD.left} y={PAD.top + plotH - 5} fill="var(--muted)" font-size="11">
+          {fmtAxis(stats.min)}
+        </text>
+
+        <!-- Soft fill under the curve -->
+        {#if areaPath}
+          <path d={areaPath} fill="var(--sky)" opacity="0.14" />
+        {/if}
+
+        <!-- Forecast line -->
+        {#if linePath}
+          <path
+            d={linePath}
+            fill="none"
+            stroke="var(--sky)"
+            stroke-width="2.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-dasharray="6 4"
+          />
+        {/if}
+
+        <!-- Data points + hit targets + X-axis labels -->
+        {#each stats.coords as c, i (c.pt.date)}
+          {@const isNeg = c.pt.balanceCents < 0}
+          {@const isActive = hoveredIdx === i}
+          {@const showLabel =
+            stats.coords.length <= 8 ||
+            i === 0 ||
+            i === stats.coords.length - 1 ||
+            i % Math.ceil(stats.coords.length / 6) === 0}
+
+          {#if isActive}
+            <line
+              x1={c.x}
+              y1={PAD.top}
+              x2={c.x}
+              y2={PAD.top + plotH}
+              stroke="var(--border)"
+              stroke-width="1"
+            />
+          {/if}
+
+          <circle
+            cx={c.x}
+            cy={c.y}
+            r={isActive ? 6 : 4}
+            fill={isNeg ? 'var(--coral)' : c.pt.isForecast ? 'var(--sky)' : 'var(--lime)'}
+            stroke="var(--card)"
+            stroke-width="2"
+          />
+
+          <!-- Generous invisible pointer hit zone -->
+          <rect
+            x={c.x - Math.max(18, plotW / Math.max(2, stats.coords.length) / 2)}
+            y={PAD.top}
+            width={Math.max(36, plotW / Math.max(2, stats.coords.length))}
+            height={plotH}
+            fill="transparent"
+            role="presentation"
+            class="hit-zone"
+            onpointerenter={() => (hoveredIdx = i)}
+            onpointerleave={() => (hoveredIdx = null)}
+          />
+
+          {#if showLabel}
+            <text
+              x={c.x}
+              y={H - 8}
+              text-anchor={i === 0 ? 'start' : i === stats.coords.length - 1 ? 'end' : 'middle'}
+              fill={isActive ? 'var(--text)' : 'var(--muted)'}
+              font-size="11.5"
+              font-weight={isActive ? '600' : '400'}
+            >
+              {c.pt.label}
+            </text>
+          {/if}
+        {/each}
+      </svg>
+    </div>
+
     <p class="hover-readout tabular-nums" aria-live="polite">
-      <strong>{hovered.label}</strong>:
-      {preferences.blurAmounts
-        ? '••••'
-        : formatCents(hovered.balanceCents, {
-            currencyCode: preferences.currencyCode,
-            locale: preferences.locale
-          })}
-      {#if hovered.isForecast}
-        <span class="muted">(forecast)</span>
+      {#if hovered}
+        <strong>{hovered.label}</strong>:
+        <span class:neg-val={hovered.balanceCents < 0}>
+          {preferences.blurAmounts
+            ? '••••'
+            : formatCents(hovered.balanceCents, {
+                currencyCode: preferences.currencyCode,
+                locale: preferences.locale
+              })}
+        </span>
+        {#if hovered.isForecast}
+          <span class="muted">(projected)</span>
+        {/if}
+      {:else}
+        <span class="muted">Hover or tap any point to inspect projected balance.</span>
       {/if}
     </p>
   {/if}
@@ -144,6 +282,31 @@
     gap: 8px;
   }
 
+  .forecast-empty {
+    min-height: 168px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 6px;
+    padding: 20px;
+    border-radius: var(--radius-row);
+    background-color: var(--raised);
+  }
+
+  .forecast-empty__title {
+    font-weight: 600;
+    font-size: 0.9375rem;
+    color: var(--text);
+  }
+
+  .forecast-empty__sub {
+    font-size: 0.875rem;
+    color: var(--muted);
+    max-width: 36ch;
+  }
+
   @keyframes peel-chart-in {
     from {
       opacity: 0;
@@ -161,16 +324,26 @@
     animation: peel-chart-in var(--dur-base) var(--ease-out) both;
   }
 
-  .chart-box :global(rect) {
-    transition:
-      opacity var(--dur-fast) var(--ease-out),
-      transform var(--dur-base) var(--ease-out);
+  .forecast-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+
+  .hit-zone {
+    cursor: crosshair;
   }
 
   .hover-readout {
+    min-height: 1.35em;
     font-size: 0.875rem;
     color: var(--text);
-    animation: peel-chart-in var(--dur-fast) var(--ease-out) both;
+  }
+
+  .neg-val {
+    color: var(--coral-text);
+    font-weight: 600;
   }
 
   .muted {
