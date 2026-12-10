@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
   import { Button, Field, Select, Switch, showToast } from '#lib/components/ui';
+  import { notificationsStore } from '#lib/stores/notifications.svelte';
   import type { WebhookPreset, WebhookView } from '#lib/server/connections/webhooks';
   import type { ApiTokenView } from '#lib/server/connections/tokens';
   import type {
@@ -118,15 +119,17 @@
   let calBusy = $state(false);
 
   async function markAllRead() {
-    const res = await fetch('/api/notifications', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'mark_read' })
-    });
-    if (res.ok) {
+    const ok = await notificationsStore.markRead();
+    if (ok) {
       await invalidateAll();
       showToast('Inbox marked read');
     }
+  }
+
+  async function markOneRead(id: string, readAt: number | null) {
+    if (readAt !== null) return;
+    await notificationsStore.markRead(id);
+    void invalidateAll();
   }
 
   async function toggleMatrixCell(
@@ -455,12 +458,16 @@
       {/if}
     </div>
     {#if inbox.length === 0}
-      <p class="muted">All quiet — no notifications yet.</p>
+      <p class="muted">All quiet. No notifications yet.</p>
     {:else}
       <ul class="inbox-list">
         {#each inbox.slice(0, 10) as item (item.id)}
           <li class="inbox-row" class:inbox-row--unread={item.readAt === null}>
-            <a href={item.url} class="inbox-row__link">
+            <a
+              href={item.url}
+              class="inbox-row__link"
+              onclick={() => void markOneRead(item.id, item.readAt)}
+            >
               <strong>{item.title}</strong>
               <span class="muted">{item.body}</span>
             </a>

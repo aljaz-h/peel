@@ -10,10 +10,12 @@
   import AffordabilityModal from '#lib/components/features/AffordabilityModal.svelte';
   import BalanceCheckModal from '#lib/components/features/BalanceCheckModal.svelte';
   import CommandBar from '#lib/components/features/CommandBar.svelte';
+  import NotificationsDrawer from '#lib/components/features/NotificationsDrawer.svelte';
   import AppShell from '#lib/components/layout/AppShell.svelte';
   import { ToastHost, showToast } from '#lib/components/ui';
   import { clearFinancialPageCaches, flushOfflineQueue } from '#lib/offline/queue';
   import { commandBar } from '#lib/stores/command-bar.svelte';
+  import { notificationsStore } from '#lib/stores/notifications.svelte';
   import { preferences, type ThemeChoice } from '#lib/stores/preferences.svelte';
   import { quickAddModal } from '#lib/stores/quick-add.svelte';
   import type { LayoutData } from './$types';
@@ -66,6 +68,19 @@
     }
   }
 
+  // Keep unread notifications count and PWA App Badge reactively in sync
+  $effect(() => {
+    const userId = data.user?.id;
+    const unread = data.unreadNotifications ?? 0;
+    untrack(() => {
+      if (userId) {
+        notificationsStore.hydrateCount(unread);
+      } else {
+        notificationsStore.clearOnLogout();
+      }
+    });
+  });
+
   // Trigger queue sync automatically right after logging in (handles expired-session re-login)
   $effect(() => {
     const userId = data.user?.id;
@@ -99,6 +114,9 @@
     function onVisibilityChange() {
       if (document.visibilityState === 'visible') {
         void syncOffline();
+        if (data.user) {
+          void notificationsStore.refresh();
+        }
       }
     }
 
@@ -114,19 +132,6 @@
         const cleanUrl = new URL(window.location.href);
         cleanUrl.searchParams.delete('action');
         window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
-      }
-
-      // Sync App Badge where supported
-      const nav = navigator as Navigator & {
-        setAppBadge?: (count?: number) => Promise<void>;
-        clearAppBadge?: () => Promise<void>;
-      };
-      if (typeof nav.setAppBadge === 'function') {
-        if (data.unreadNotifications > 0) {
-          void nav.setAppBadge(data.unreadNotifications).catch(() => {});
-        } else {
-          void nav.clearAppBadge?.().catch(() => {});
-        }
       }
     }
 
@@ -158,6 +163,7 @@
     favorites={data.favorites}
     today={data.today}
   />
+  <NotificationsDrawer />
 {:else}
   {@render children()}
 {/if}

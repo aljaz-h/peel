@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import Bell from 'phosphor-svelte/lib/Bell';
   import CalendarBlank from 'phosphor-svelte/lib/CalendarBlank';
   import ChartBar from 'phosphor-svelte/lib/ChartBar';
   import DotsThreeOutline from 'phosphor-svelte/lib/DotsThreeOutline';
@@ -24,6 +25,7 @@
     flushOfflineQueue
   } from '#lib/offline/queue';
   import { commandBar } from '#lib/stores/command-bar.svelte';
+  import { notificationsStore } from '#lib/stores/notifications.svelte';
   import { preferences } from '#lib/stores/preferences.svelte';
 
   interface Props {
@@ -71,6 +73,7 @@
     loggingOut = true;
     try {
       await clearFinancialPageCaches();
+      notificationsStore.clearOnLogout();
       await fetch('/settings?/logout', {
         method: 'POST',
         body: new FormData()
@@ -153,6 +156,25 @@
     <div class="header-actions">
       <button
         type="button"
+        class="header-btn header-btn--icon header-btn--bell"
+        aria-label={notificationsStore.unreadCount > 0
+          ? `Notifications (${notificationsStore.unreadCount} unread)`
+          : 'Notifications'}
+        title={notificationsStore.unreadCount > 0
+          ? `Notifications (${notificationsStore.unreadCount} unread)`
+          : 'Notifications'}
+        onclick={() => notificationsStore.toggleDrawer()}
+      >
+        <Bell size={19} weight="bold" aria-hidden="true" />
+        {#if notificationsStore.unreadCount > 0}
+          <span class="bell-badge" aria-hidden="true">
+            {notificationsStore.unreadCount > 9 ? '9+' : notificationsStore.unreadCount}
+          </span>
+        {/if}
+      </button>
+
+      <button
+        type="button"
         class="header-btn header-btn--icon"
         aria-label="Open command bar"
         title="Command bar (Ctrl+K)"
@@ -209,6 +231,22 @@
     </a>
 
     <div class="mobile-header__actions">
+      <button
+        type="button"
+        class="header-btn header-btn--icon header-btn--bell"
+        aria-label={notificationsStore.unreadCount > 0
+          ? `Notifications (${notificationsStore.unreadCount} unread)`
+          : 'Notifications'}
+        onclick={() => notificationsStore.toggleDrawer()}
+      >
+        <Bell size={19} weight="bold" aria-hidden="true" />
+        {#if notificationsStore.unreadCount > 0}
+          <span class="bell-badge" aria-hidden="true">
+            {notificationsStore.unreadCount > 9 ? '9+' : notificationsStore.unreadCount}
+          </span>
+        {/if}
+      </button>
+
       <button
         type="button"
         class="header-btn header-btn--icon"
@@ -524,6 +562,33 @@
   .header-btn--icon {
     width: var(--tap-min);
     padding: 0;
+  }
+
+  .header-btn--bell {
+    position: relative;
+  }
+
+  .bell-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background-color: var(--coral);
+    color: var(--ink);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  :global(:root[data-theme='mono']) .bell-badge {
+    background-color: var(--text);
+    color: var(--bg);
   }
 
   .header-btn--active {
